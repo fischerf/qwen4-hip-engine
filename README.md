@@ -33,14 +33,29 @@ connected to another GPU (e.g. the mainboard/iGPU output), so the XTX's VRAM sta
 
 ### Model
 
-Only **Qwen4-35B-A3B in the unsloth `UD-IQ4_XS` quantisation** (two GGUF files, ~30 GB, including the built-in
-MTP head `blk.40`). The kernels are tailored to exactly these tensor types and shapes
-(IQ4_XS experts, Q5_K/Q6_K/Q8_0 dense); other quantisations (e.g. `Q4_K_M`) or other models do not load.
+Only **unsloth's Qwen4-35B-A3B-GGUF, quantisation `UD-IQ4_XS`** (two shards, 29.8 GiB, MTP draft head
+`blk.40` built in). The kernels are tailored to exactly these tensor types and shapes
+(IQ4_XS experts, Q5_K/Q6_K/Q8_0 dense); other quantisations (e.g. `Q4_K_M`, `Q8_0`), the original
+safetensors release and other models do not load.
 
 ```
-Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf
-Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf   (both in the same folder)
+Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf   20,516,282,464 bytes
+Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf   11,520,258,240 bytes   (both in the same folder)
 ```
+
+**Getting the model** – from Hugging Face, repository
+[unsloth/Qwen4-35B-A3B-GGUF](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF), folder `UD-IQ4_XS`:
+
+- In the browser: tab "Files and versions" → folder `UD-IQ4_XS` → download both `.gguf` files into one folder.
+- Or with the Hugging Face CLI (`pip install -U huggingface_hub`):
+  ```
+  hf download unsloth/Qwen4-35B-A3B-GGUF --include "UD-IQ4_XS/*" --local-dir C:\Models\Qwen4-35B-A3B-GGUF
+  ```
+  (older versions of the CLI: `huggingface-cli download` with the same arguments)
+
+Not needed: `mmproj-*.gguf` (vision, not supported) and the separate `MTP/` files (the engine uses the MTP head
+inside shard 1). unsloth re-published shard 1 with an updated MTP head in December 2026; both the original and
+the updated shard 1 work. Put the model on a fast SSD/NVMe drive: about 11 GB of it is read into RAM at every start.
 
 You only select the **folder** (e.g. the downloaded `Qwen4-35B-A3B-GGUF`): the tray finds part 1 of the model in it
 or in a subfolder (up to 3 levels deep) and ignores `mmproj-*` / `mtp-*` files.
