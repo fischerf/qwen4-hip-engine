@@ -1,0 +1,4 @@
+﻿greedy   code  run1: gen  206,99 t/s (768 tok)  prompt   841,4 t/s  draft acc 84,2%
+greedy   code  run2: gen  210,75 t/s (768 tok)  prompt   888,2 t/s  draft acc 86,6%
+greedy   prose run1: gen  174,26 t/s (768 tok)  prompt   919,0 t/s  draft acc 56,1%
+greedy   prose run2: gen  177,92 t/s (659 tok)  prompt   923,6 t/s  draft acc 58,4%

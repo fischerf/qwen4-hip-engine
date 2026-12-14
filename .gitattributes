@@ -1,0 +1,2 @@
+# Shell scripts run inside WSL: keep LF on checkout (core.autocrlf=true would give CRLF and break bash)
+*.sh text eol=lf

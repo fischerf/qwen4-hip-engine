@@ -1,0 +1,85 @@
+# Package engine + tray into a portable zip: dist\qwen4-engine-win-x64-<yyyyMMdd>.zip
+#   powershell -ExecutionPolicy Bypass -File engine-hip\windows\package-dist.ps1 [-BuildEngine]
+# Rebuilds the tray app (and the engine with -BuildEngine), stages dist\qwen4-engine\ and zips it.
+# Package contents: server, tray, VC++ runtime, engine-hip\windows\dist-files\*, the project README.md, VERSION.txt.
+param([switch]$BuildEngine)
+$ErrorActionPreference = 'Stop'
+$root    = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+$engine  = Join-Path $root 'src\rdna3-qwen4-opt'
+$server  = Join-Path $engine 'engine\build-win\qwen4_hip_server.exe'
+$tray    = Join-Path $PSScriptRoot 'tray\bin\Qwen4Tray.exe'
+$files   = Join-Path $PSScriptRoot 'dist-files'
+$dist    = Join-Path $root 'dist'
+$stage   = Join-Path $dist 'qwen4-engine'
+$zip     = Join-Path $dist ("qwen4-engine-win-x64-{0:yyyyMMdd}.zip" -f (Get-Date))
+
+if (Get-Process Qwen4Tray -ErrorAction SilentlyContinue) { throw 'Qwen4Tray.exe is running - close it first (the exe is rebuilt).' }
+if ($BuildEngine) { & (Join-Path $PSScriptRoot 'build-engine.ps1') -Target qwen4_hip_server | Out-Host }
+& (Join-Path $PSScriptRoot 'tray\build-tray.ps1') | Out-Null
+foreach ($f in $server, $tray) { if (-not (Test-Path $f)) { throw "Missing $f" } }
+
+$crtDlls = 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll'
+$crt = Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft Visual Studio\2019\Community\VC\Redist\MSVC" -Directory -ErrorAction SilentlyContinue |
+       Sort-Object Name -Descending | % { Join-Path $_.FullName 'x64\Microsoft.VC142.CRT' } | ? { Test-Path $_ } | Select-Object -First 1
+# Host without Visual Studio (desktop): reuse the runtime DLLs and the HIP SDK version of the previous package
+# (the engine is built on the laptop; the server exe comes from build-win either way).
+$prevVersion = Join-Path $stage 'VERSION.txt'
+$prevHip = if (Test-Path $prevVersion) { [regex]::Match((Get-Content $prevVersion -Raw), 'AMD HIP SDK (\S+),').Groups[1].Value } else { '' }
+if (-not $crt) {
+    $crt = Join-Path ([IO.Path]::GetTempPath()) ('qwen4-crt-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory $crt | Out-Null
+    foreach ($dll in $crtDlls) {
+        $src = @((Join-Path $stage $dll), "$env:WINDIR\System32\$dll") | ? { Test-Path $_ } | Select-Object -First 1
+        if (-not $src) { throw "VC++ runtime $dll not found (no VS 2019 redist, no previous package, not in System32)" }
+        Copy-Item $src $crt
+        Write-Host "VC++ runtime: $dll from $src"
+    }
+}
+
+# Empty the stage folder instead of deleting it: the folder itself may be held open (Explorer window, console cwd).
+if (Test-Path $stage) { Get-ChildItem $stage -Force | Remove-Item -Recurse -Force }
+New-Item -ItemType Directory -Force $stage | Out-Null
+Copy-Item $server, $tray $stage
+foreach ($dll in $crtDlls) { Copy-Item (Join-Path $crt $dll) $stage }
+
+# Text files: CRLF; .ps1 with UTF-8 BOM (PowerShell 5.1 reads BOM-less scripts as ANSI), others UTF-8 without BOM.
+$utf8Bom = New-Object Text.UTF8Encoding $true
+$utf8    = New-Object Text.UTF8Encoding $false
+# The package README is the project README (repo root), so there is only one copy to maintain.
+$readme = Join-Path $root 'README.md'
+if (-not (Test-Path $readme)) { throw "Missing $readme" }
+foreach ($f in @(Get-ChildItem $files -File) + @(Get-Item $readme)) {
+    $text = [IO.File]::ReadAllText($f.FullName) -replace "`r`n", "`n" -replace "`n", "`r`n"
+    $enc = if ($f.Extension -eq '.ps1') { $utf8Bom } else { $utf8 }
+    [IO.File]::WriteAllText((Join-Path $stage $f.Name), $text, $enc)
+}
+
+$engineCommit  = (git -C $engine log -1 --format='%h %s')
+$engineDirty   = if (git -C $engine status --porcelain --untracked-files=no) { ' (+ uncommitted changes)' } else { '' }
+$projectCommit = (git -C $root log -1 --format='%h %s')
+$hip = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
+        ? { $_.DisplayName -eq 'HIP SDK Core' } | Select-Object -First 1).DisplayVersion
+if (-not $hip) { $hip = $prevHip }   # SDK not installed on this host (desktop): keep the version the exe was built with
+# Discrete card first ("Radeon RX/PRO"): on the desktop the Ryzen iGPU "AMD Radeon(TM) Graphics" has its own driver version.
+$radeon = 'Radeon.*\b(RX|PRO)\b'
+$drv = (Get-CimInstance Win32_VideoController | ? Name -match $radeon | Select-Object -First 1).DriverVersion
+if (-not $drv) {   # eGPU unplugged: Win32_VideoController lists only present adapters, the PnP device keeps the driver version
+    $pnp = Get-PnpDevice -Class Display -ErrorAction SilentlyContinue | ? FriendlyName -match $radeon | Select-Object -First 1
+    if ($pnp) { $drv = (Get-PnpDeviceProperty -InstanceId $pnp.InstanceId -KeyName 'DEVPKEY_Device_DriverVersion' -ErrorAction SilentlyContinue).Data }
+}
+$version = @"
+Qwen4 Engine for Windows - build $(Get-Date -Format 'yyyy-MM-dd HH:mm')
+engine (rdna3-qwen4-opt, branch windows-port): $engineCommit$engineDirty
+project:                                       $projectCommit
+built with AMD HIP SDK $hip, gfx1100; tested with AMD driver $drv
+qwen4_hip_server.exe  $((Get-Item $server).LastWriteTime.ToString('yyyy-MM-dd HH:mm'))  $((Get-FileHash $server -Algorithm SHA256).Hash)
+Qwen4Tray.exe         $((Get-Item $tray).LastWriteTime.ToString('yyyy-MM-dd HH:mm'))  $((Get-FileHash $tray -Algorithm SHA256).Hash)
+"@
+[IO.File]::WriteAllText((Join-Path $stage 'VERSION.txt'), ($version -replace "`r?`n", "`r`n"), $utf8)
+
+if (Test-Path $zip) { Remove-Item -Force $zip }
+Compress-Archive -Path $stage -DestinationPath $zip -CompressionLevel Optimal
+Get-ChildItem $stage | Select-Object Name, Length | Format-Table -AutoSize | Out-Host
+Get-ChildItem $stage -Force | Remove-Item -Recurse -Force   # dist\ keeps only the zip (+ the possibly locked empty folder)
+try { Remove-Item -Force $stage -ErrorAction Stop } catch { }
+Get-Item $zip | Select-Object FullName, @{n = 'MB'; e = { [math]::Round($_.Length / 1MB, 2) } }

@@ -1,0 +1,20 @@
+prod-mtp1 qwen-toolcall seed 1: prompt 10217 tok @ 1706 t/s, gen 124 tok @ 161.6 t/s, acc 93.8%, finish tool_calls, wall 6.8 s
+prod-mtp1 qwen-toolcall seed 2: prompt 10217 tok @ 1705 t/s, gen 123 tok @ 159.1 t/s, acc 95.2%, finish tool_calls, wall 6.8 s
+prod-mtp1 qwen-toolcall seed 3: prompt 10217 tok @ 1699 t/s, gen 124 tok @ 163.2 t/s, acc 93.8%, finish tool_calls, wall 6.8 s
+prod-mtp1 qwen-toolcall seed 4: prompt 10217 tok @ 1703 t/s, gen 258 tok @ 163.6 t/s, acc 95.5%, finish tool_calls, wall 7.6 s
+prod-mtp1 qwen-toolcall seed 5: prompt 10217 tok @ 1701 t/s, gen 130 tok @ 164.6 t/s, acc 94.0%, finish tool_calls, wall 6.8 s
+prod-mtp1 qwen-patch seed 1: prompt 12233 tok @ 1691 t/s, gen 338 tok @ 151.1 t/s, acc 86.7%, finish tool_calls, wall 9.5 s
+prod-mtp1 qwen-patch seed 2: prompt 12233 tok @ 1692 t/s, gen 80 tok @ 159.1 t/s, acc 95.1%, finish tool_calls, wall 7.7 s
+prod-mtp1 qwen-patch seed 3: prompt 12233 tok @ 1692 t/s, gen 149 tok @ 155.4 t/s, acc 91.0%, finish tool_calls, wall 8.2 s
+prod-mtp1 qwen-patch seed 4: prompt 12233 tok @ 1690 t/s, gen 103 tok @ 146.5 t/s, acc 83.9%, finish tool_calls, wall 8.0 s
+prod-mtp1 qwen-patch seed 5: prompt 12233 tok @ 1688 t/s, gen 182 tok @ 152.5 t/s, acc 89.6%, finish tool_calls, wall 8.5 s
+prod-mtp1 qwen-memory seed 1: prompt 8251 tok @ 1690 t/s, gen 140 tok @ 149.0 t/s, acc 81.8%, finish stop, wall 5.8 s
+prod-mtp1 qwen-memory seed 2: prompt 8251 tok @ 1693 t/s, gen 140 tok @ 152.8 t/s, acc 86.7%, finish stop, wall 5.8 s
+prod-mtp1 qwen-memory seed 3: prompt 8251 tok @ 1693 t/s, gen 124 tok @ 153.5 t/s, acc 85.1%, finish stop, wall 5.7 s
+prod-mtp1 qwen-memory seed 4: prompt 8251 tok @ 1693 t/s, gen 115 tok @ 149.4 t/s, acc 85.5%, finish stop, wall 5.7 s
+prod-mtp1 qwen-memory seed 5: prompt 8251 tok @ 1690 t/s, gen 156 tok @ 147.9 t/s, acc 83.5%, finish stop, wall 5.9 s
+
+prod-mtp1: decode tok/s min / median / max over 5 seeds
+  qwen-toolcall   159.1 /  163.2 /  164.6
+  qwen-patch      146.5 /  152.5 /  159.1
+  qwen-memory     147.9 /  149.4 /  153.5

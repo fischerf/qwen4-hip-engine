@@ -1,0 +1,18 @@
+[engine] host embeddings (token_embd + PLE) loaded into RAM: 11.05 GiB in 3.5 s (3279 MB/s)
+[Qwen4Engine] Loaded: ctx=4096 kv=Q8_0 mtp=ON ic_head=32K | resident_moe=40/40 cached_moe=0 (cache=0 slots = 0 MiB) | sysfs_vram=20300/24560 MiB
+Prefill T=1 vs batched (5 toks) Logit Parity: cos=0.99462465 max_diff=1.614565
+Prefill T=1 vs T=64 bulk-batched Logit Parity: cos=0.99030751 max_diff=1.552135 argmax=(369 vs 369)
+Top-5 next tokens:
+  #1: id=11751 logit_t1=17.0290 logit_t4=16.9753
+  #2: id=3750 logit_t1=15.9515 logit_t4=15.9509
+  #3: id=1259 logit_t1=15.6573 logit_t4=15.7731
+  #4: id=31586 logit_t1=15.3171 logit_t4=15.2507
+  #5: id=7201 logit_t1=15.2422 logit_t4=15.5175
+
+Cold T=1 eager (16 toks): 124.14 ms (120.83 t/s) | cache hits=0 misses=0
+Warm T=1 hipGraph (64 toks): 537.65 ms (117.18 t/s) | cache hits=0 misses=0 (0.0% hit)
+  11751 13 561 6511 314 9564 369 19241 13 561 6511 314 14898 369 21047 13
+Warm MTP-3 hipGraph+IC32K (64 toks): 377.45 ms (166.91 t/s | acc=40/69 = 58.0% | mean=2.74 | cache 0.0% hit)
+  11751 13 561 6511 314 17163 369 23327 13 561 6511 314 9564 369 19241 13
+
+PARITY CHECK: PASS (5-tok argmax=11751/11751 cos=0.99462 | 64-tok argmax=369/369 cos=0.99031)

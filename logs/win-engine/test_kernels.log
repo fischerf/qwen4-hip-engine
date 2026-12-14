@@ -1,0 +1,18 @@
+Q8_0 GEMV 2048->8192 T=1           | cos=0.999986 max_err=0.0066 |   22.08 us |  807.1 GB/s | PASS
+Q8_0 GEMV 2048->8192 T=4           | cos=0.999986 max_err=0.0070 |   39.49 us |  451.4 GB/s | PASS
+Q8_0 GEMV 2048->8192 T=64          | cos=0.999985 max_err=0.0142 |  102.98 us |  173.1 GB/s | PASS
+Q5_K GEMV 2048->12288 T=1          | cos=0.999984 max_err=0.0147 |   21.46 us |  806.1 GB/s | PASS
+Q5_K GEMV 2048->12288 T=4          | cos=0.999985 max_err=0.0240 |   35.90 us |  482.0 GB/s | PASS
+Q5_K GEMV 2048->12288 T=64         | cos=0.999986 max_err=0.0304 |  153.13 us |  113.0 GB/s | PASS
+Q6_K shortk256+SiLU T=1            | cos=1.000000 max_err=0.0000 |    8.06 us |  213.4 GB/s | PASS
+Q6_K shortk256+SiLU T=4            | cos=1.000000 max_err=0.0000 |   12.17 us |  141.3 GB/s | PASS
+Q6_K shortk256+SiLU T=64           | cos=1.000000 max_err=0.0019 |   20.43 us |   84.2 GB/s | PASS
+Q6_K 32K Infinity-Cache Head T=1   | cos=0.999984 max_err=0.0097 |   57.95 us |  950.0 GB/s | PASS
+Q6_K 248K Full LM Head T=1         | cos=0.999984 max_err=0.0097 |  490.01 us |  851.4 GB/s | PASS
+MoE Full FFN (std batched T=4)     | cos=0.999999 max_err=0.0029 |   87.54 us |  253.0 GB/s | PASS
+MoE Full FFN (DEDUP T=4)           | cos=0.999999 max_err=0.0029 |   89.29 us |  248.1 GB/s | PASS
+MoE Full FFN (T=1, 8 experts)      | (T=1 single-token)        |   43.13 us |  316.1 GB/s | INFO
+MoE Prefill Grouped (T=4 ref)      | cos=0.999999 max_err=0.0029 |  151.47 us |  146.2 GB/s | PASS
+Fused Router 256->Top8 (ids OK)    | cos=1.000000 max_err=0.0000 |   16.42 us |  127.7 GB/s | PASS
+
+ALL KERNEL TESTS: 100% PASS

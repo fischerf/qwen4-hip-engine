@@ -1,0 +1,78 @@
+﻿no_throttle pid=11812 powerThrottlingOff=True priority=High
+qwen4_hip_server PID 11812 (MTP 1, ctx 131072) -> http://127.0.0.1:8086/v1   log: <repo>\logs\win-engine\server-8086.log
+== old-mtp1 ready after 5 s
+old-mtp1 qwen-toolcall seed 1: prompt 10217 tok @ 1702 t/s, gen 124 tok @ 159.3 t/s, acc 93.8%, finish tool_calls, wall 6.8 s
+old-mtp1 qwen-toolcall seed 2: prompt 10217 tok @ 1698 t/s, gen 266 tok @ 162.1 t/s, acc 95.6%, finish tool_calls, wall 7.7 s
+old-mtp1 qwen-toolcall seed 3: prompt 10217 tok @ 1697 t/s, gen 124 tok @ 159.0 t/s, acc 93.8%, finish tool_calls, wall 6.8 s
+old-mtp1 qwen-toolcall seed 4: prompt 10217 tok @ 1697 t/s, gen 319 tok @ 162.8 t/s, acc 95.7%, finish tool_calls, wall 8.0 s
+old-mtp1 qwen-toolcall seed 5: prompt 10217 tok @ 1695 t/s, gen 130 tok @ 162.3 t/s, acc 94.0%, finish tool_calls, wall 6.8 s
+old-mtp1 qwen-patch seed 1: prompt 12233 tok @ 1687 t/s, gen 165 tok @ 148.3 t/s, acc 89.7%, finish tool_calls, wall 8.4 s
+old-mtp1 qwen-patch seed 2: prompt 12233 tok @ 1687 t/s, gen 73 tok @ 158.8 t/s, acc 92.1%, finish tool_calls, wall 7.7 s
+old-mtp1 qwen-patch seed 3: prompt 12233 tok @ 1687 t/s, gen 267 tok @ 147.2 t/s, acc 89.4%, finish tool_calls, wall 9.1 s
+old-mtp1 qwen-patch seed 4: prompt 12233 tok @ 1687 t/s, gen 103 tok @ 149.5 t/s, acc 83.9%, finish tool_calls, wall 7.9 s
+old-mtp1 qwen-patch seed 5: prompt 12233 tok @ 1687 t/s, gen 238 tok @ 158.2 t/s, acc 93.5%, finish tool_calls, wall 8.8 s
+old-mtp1 qwen-memory seed 1: prompt 8251 tok @ 1693 t/s, gen 155 tok @ 153.7 t/s, acc 89.0%, finish stop, wall 5.9 s
+old-mtp1 qwen-memory seed 2: prompt 8251 tok @ 1693 t/s, gen 169 tok @ 147.3 t/s, acc 79.8%, finish stop, wall 6.0 s
+old-mtp1 qwen-memory seed 3: prompt 8251 tok @ 1693 t/s, gen 126 tok @ 145.1 t/s, acc 75.0%, finish stop, wall 5.7 s
+old-mtp1 qwen-memory seed 4: prompt 8251 tok @ 1692 t/s, gen 120 tok @ 149.1 t/s, acc 84.6%, finish stop, wall 5.7 s
+old-mtp1 qwen-memory seed 5: prompt 8251 tok @ 1690 t/s, gen 142 tok @ 143.4 t/s, acc 79.7%, finish stop, wall 5.9 s
+
+old-mtp1: decode tok/s min / median / max over 5 seeds
+  qwen-toolcall   159.0 /  162.1 /  162.8
+  qwen-patch      147.2 /  149.5 /  158.8
+  qwen-memory     143.4 /  147.3 /  153.7
+no_throttle pid=10076 powerThrottlingOff=True priority=High
+qwen4_hip_server PID 10076 (MTP 2, ctx 131072) -> http://127.0.0.1:8086/v1   log: <repo>\logs\win-engine\server-8086.log
+== old-mtp2 ready after 5 s
+old-mtp2 qwen-toolcall seed 1: prompt 10217 tok @ 1699 t/s, gen 122 tok @ 130.9 t/s, acc 55.2%, finish tool_calls, wall 7.0 s
+old-mtp2 qwen-toolcall seed 2: prompt 10217 tok @ 1693 t/s, gen 126 tok @ 133.8 t/s, acc 56.8%, finish tool_calls, wall 7.0 s
+old-mtp2 qwen-toolcall seed 3: prompt 10217 tok @ 1689 t/s, gen 124 tok @ 140.2 t/s, acc 60.7%, finish tool_calls, wall 6.9 s
+old-mtp2 qwen-toolcall seed 4: prompt 10217 tok @ 1691 t/s, gen 126 tok @ 136.9 t/s, acc 60.5%, finish tool_calls, wall 7.0 s
+old-mtp2 qwen-toolcall seed 5: prompt 10217 tok @ 1686 t/s, gen 170 tok @ 145.0 t/s, acc 63.3%, finish tool_calls, wall 7.3 s
+old-mtp2 qwen-patch seed 1: prompt 12233 tok @ 1683 t/s, gen 512 tok @ 144.2 t/s, acc 65.1%, finish length, wall 10.8 s
+old-mtp2 qwen-patch seed 2: prompt 12233 tok @ 1680 t/s, gen 150 tok @ 140.7 t/s, acc 61.9%, finish tool_calls, wall 8.4 s
+old-mtp2 qwen-patch seed 3: prompt 12233 tok @ 1682 t/s, gen 387 tok @ 152.6 t/s, acc 68.7%, finish tool_calls, wall 9.8 s
+old-mtp2 qwen-patch seed 4: prompt 12233 tok @ 1682 t/s, gen 58 tok @ 133.5 t/s, acc 57.4%, finish tool_calls, wall 7.7 s
+old-mtp2 qwen-patch seed 5: prompt 12233 tok @ 1683 t/s, gen 103 tok @ 136.4 t/s, acc 57.3%, finish tool_calls, wall 8.0 s
+old-mtp2 qwen-memory seed 1: prompt 8251 tok @ 1690 t/s, gen 131 tok @ 137.1 t/s, acc 55.6%, finish stop, wall 5.8 s
+old-mtp2 qwen-memory seed 2: prompt 8251 tok @ 1690 t/s, gen 252 tok @ 142.8 t/s, acc 62.5%, finish stop, wall 6.7 s
+old-mtp2 qwen-memory seed 3: prompt 8251 tok @ 1690 t/s, gen 163 tok @ 146.8 t/s, acc 61.6%, finish stop, wall 6.0 s
+old-mtp2 qwen-memory seed 4: prompt 8251 tok @ 1687 t/s, gen 91 tok @ 156.1 t/s, acc 69.7%, finish stop, wall 5.5 s
+old-mtp2 qwen-memory seed 5: prompt 8251 tok @ 1692 t/s, gen 149 tok @ 146.9 t/s, acc 61.2%, finish stop, wall 5.9 s
+
+old-mtp2: decode tok/s min / median / max over 5 seeds
+  qwen-toolcall   130.9 /  136.9 /  145.0
+  qwen-patch      133.5 /  140.7 /  152.6
+  qwen-memory     137.1 /  146.8 /  156.1
+no_throttle pid=29472 powerThrottlingOff=True priority=High
+qwen4_hip_server PID 29472 (MTP 3, ctx 131072) -> http://127.0.0.1:8086/v1   log: <repo>\logs\win-engine\server-8086.log
+== old-mtp3 ready after 5 s
+old-mtp3 qwen-toolcall seed 1: prompt 10217 tok @ 1702 t/s, gen 130 tok @ 112.3 t/s, acc 40.1%, finish tool_calls, wall 7.2 s
+old-mtp3 qwen-toolcall seed 2: prompt 10217 tok @ 1699 t/s, gen 270 tok @ 130.4 t/s, acc 50.0%, finish tool_calls, wall 8.1 s
+old-mtp3 qwen-toolcall seed 3: prompt 10217 tok @ 1695 t/s, gen 135 tok @ 120.8 t/s, acc 45.6%, finish tool_calls, wall 7.1 s
+old-mtp3 qwen-toolcall seed 4: prompt 10217 tok @ 1693 t/s, gen 255 tok @ 121.9 t/s, acc 45.4%, finish tool_calls, wall 8.1 s
+old-mtp3 qwen-toolcall seed 5: prompt 10217 tok @ 1691 t/s, gen 130 tok @ 113.3 t/s, acc 40.1%, finish tool_calls, wall 7.2 s
+old-mtp3 qwen-patch seed 1: prompt 12233 tok @ 1683 t/s, gen 221 tok @ 130.3 t/s, acc 51.3%, finish tool_calls, wall 9.0 s
+old-mtp3 qwen-patch seed 2: prompt 12233 tok @ 1684 t/s, gen 70 tok @ 120.6 t/s, acc 47.1%, finish tool_calls, wall 7.8 s
+old-mtp3 qwen-patch seed 3: prompt 12233 tok @ 1683 t/s, gen 83 tok @ 116.8 t/s, acc 43.5%, finish tool_calls, wall 8.0 s
+old-mtp3 qwen-patch seed 4: prompt 12233 tok @ 1684 t/s, gen 58 tok @ 112.4 t/s, acc 41.0%, finish tool_calls, wall 7.8 s
+old-mtp3 qwen-patch seed 5: prompt 12233 tok @ 1684 t/s, gen 178 tok @ 134.4 t/s, acc 52.7%, finish tool_calls, wall 8.6 s
+old-mtp3 qwen-memory seed 1: prompt 8251 tok @ 1690 t/s, gen 139 tok @ 118.3 t/s, acc 41.4%, finish stop, wall 6.1 s
+old-mtp3 qwen-memory seed 2: prompt 8251 tok @ 1689 t/s, gen 175 tok @ 127.1 t/s, acc 46.6%, finish stop, wall 6.3 s
+old-mtp3 qwen-memory seed 3: prompt 8251 tok @ 1689 t/s, gen 161 tok @ 121.1 t/s, acc 43.3%, finish stop, wall 6.2 s
+old-mtp3 qwen-memory seed 4: prompt 8251 tok @ 1691 t/s, gen 264 tok @ 123.9 t/s, acc 44.5%, finish stop, wall 7.0 s
+old-mtp3 qwen-memory seed 5: prompt 8251 tok @ 1692 t/s, gen 147 tok @ 117.3 t/s, acc 40.9%, finish stop, wall 6.1 s
+
+old-mtp3: decode tok/s min / median / max over 5 seeds
+  qwen-toolcall   112.3 /  120.8 /  130.4
+  qwen-patch      112.4 /  120.6 /  134.4
+  qwen-memory     117.3 /  121.1 /  127.1
+no_throttle pid=3988 powerThrottlingOff=True priority=High
+qwen4_hip_server PID 3988 (MTP 1, ctx 131072) -> http://127.0.0.1:8086/v1   log: <repo>\logs\win-engine\server-8086.log
+server for new-mtp1 never healthy
+no_throttle pid=7964 powerThrottlingOff=True priority=High
+qwen4_hip_server PID 7964 (MTP 2, ctx 131072) -> http://127.0.0.1:8086/v1   log: <repo>\logs\win-engine\server-8086.log
+server for new-mtp2 never healthy
+no_throttle pid=7148 powerThrottlingOff=True priority=High
+qwen4_hip_server PID 7148 (MTP 3, ctx 131072) -> http://127.0.0.1:8086/v1   log: <repo>\logs\win-engine\server-8086.log
+server for new-mtp3 never healthy

@@ -1,0 +1,4 @@
+﻿think    code  run1: gen  181,21 t/s (768 tok)  prompt   867,6 t/s  draft acc 65,7%
+think    code  run2: gen  182,57 t/s (768 tok)  prompt   901,6 t/s  draft acc 67,3%
+think    prose run1: gen  167,00 t/s (768 tok)  prompt   910,5 t/s  draft acc 55,2%
+think    prose run2: gen  170,42 t/s (768 tok)  prompt   865,5 t/s  draft acc 58,0%

@@ -1,0 +1,44 @@
+Qwen4 engine self-test & benchmark - 2026-12-12 14:32
+
+1) System
+  OS:  Microsoft Windows 11 Pro (build 26300)
+  CPU: AMD Ryzen 9 9950X3D 16-Core Processor
+  [PASS] RAM                    31.1 GB (the server needs ~12 GB; 32 GB+ recommended)
+  [PASS] HIP runtime            amdhip64_7.dll 10.0.3686.0
+        HIP device 0: AMD Radeon(TM) Graphics, gfx1036, 12.2 GB, PCI 0000:7b:00.0
+        HIP device 1: AMD Radeon RX 7900 XTX, gfx1100, 24.0 GB, PCI 0000:03:00.0
+  [PASS] GPU                    device 1: AMD Radeon RX 7900 XTX (gfx1100) - setting Gpu=auto
+        driver 32.0.32029.2010, display output: yes (uses some VRAM)
+
+2) Server
+  using the running server on port 8085 (results are skewed if it is busy with other requests)
+  [PASS] server                 ctx 131072, KV q4_0, MTP 1, VRAM 20.9 / 24.0 GB
+
+3) Answers (greedy)
+  [PASS] arithmetic             "391"
+  [PASS] knowledge              "Canberra"
+  [FAIL] translation            "Vielen Dank"
+  [PASS] thinking               reasoning 27 chars, answer "**42**"
+  [PASS] tool call              get_weather {"city":"Paris"}
+
+4) Speed (768 output tokens per request; tok/s)
+  greedy code  run 1:  198.2 tok/s  (768 tokens, MTP acceptance 82 %, prompt 891 tok/s)
+  greedy code  run 2:  199.1 tok/s  (768 tokens, MTP acceptance 83 %, prompt 881 tok/s)
+  greedy prose run 1:  169.6 tok/s  (768 tokens, MTP acceptance 56 %, prompt 852 tok/s)
+  greedy prose run 2:  174.9 tok/s  (768 tokens, MTP acceptance 61 %, prompt 909 tok/s)
+  think  code  run 1:  174.7 tok/s  (768 tokens, MTP acceptance 65 %, prompt 875 tok/s)
+  think  code  run 2:  182.5 tok/s  (768 tokens, MTP acceptance 72 %, prompt 888 tok/s)
+  think  prose run 1:  168.2 tok/s  (768 tokens, MTP acceptance 60 %, prompt 904 tok/s)
+  think  prose run 2:  163.4 tok/s  (768 tokens, MTP acceptance 56 %, prompt 896 tok/s)
+  long prompt: 8507 tokens processed at 1,692 tok/s (5.0 s), then 166.1 tok/s output
+
+5) Summary
+  test            measured   reference   ratio
+  greedy code        199.1         209     95 %
+  greedy prose       174.9         176     99 %
+  think code         182.5         182    100 %
+  think prose        168.2         168    100 %
+  prefill 8K       1,691.7       1,700    100 %
+  reference: RX 7900 XTX in a PCIe slot (Ryzen 9 9950X3D), 128K context, MTP 1; as Thunderbolt eGPU ~5-15 % lower.
+
+RESULT: 1 check(s) FAILED - see above.

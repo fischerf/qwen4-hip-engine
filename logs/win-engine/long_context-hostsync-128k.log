@@ -1,0 +1,5 @@
+hostsync-128k thinking : reasoning   854 chars | content '9 sheep remain, and he buys 2 × 9 = 18 more, so 9 + 18 = 27.\n\n**27**' | expected 27 -> OK | 266 tok in 1.4 s
+hostsync-128k streaming: 34 content chunks, [DONE]=True, text == non-streamed ('2, 3, 5, 7, 11, 13, 17, 19, 23, 29')
+hostsync-128k haystack   8000: prompt   8014 tok @  1722.3 t/s | gen  251 tok @  165.9 t/s | wall    6.2 s | needle 223160 FOUND
+hostsync-128k haystack  60000: prompt  60791 tok @  1636.1 t/s | gen  253 tok @  167.0 t/s | wall   38.7 s | needle 892197 FOUND
+hostsync-128k haystack 122000: prompt 124578 tok @  1567.4 t/s | gen  278 tok @  157.2 t/s | wall   81.3 s | needle 359913 FOUND

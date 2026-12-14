@@ -1,0 +1,5 @@
+﻿prod-mtp1 thinking : reasoning   167 chars | content '27' | expected 27 -> OK | 60 tok in 1.5 s
+prod-mtp1 streaming: 34 content chunks, [DONE]=True, text == non-streamed ('2, 3, 5, 7, 11, 13, 17, 19, 23, 29')
+prod-mtp1 haystack   8000: prompt   8014 tok @  1878.1 t/s | gen  268 tok @   80.4 t/s | wall    7.7 s | needle 223160 FOUND
+prod-mtp1 haystack  32000: prompt  32036 tok @  1635.4 t/s | gen  256 tok @   60.7 t/s | wall   23.9 s | needle 892197 FOUND
+prod-mtp1 haystack  60000: prompt  60725 tok @  1254.4 t/s | gen  257 tok @   47.0 t/s | wall   54.1 s | needle 359913 FOUND

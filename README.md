@@ -1,0 +1,332 @@
+# Qwen4 HIP Engine for Windows (RX 7900 XTX)
+
+Fast local server for **Qwen4-35B-A3B** (unsloth `UD-IQ4_XS`) on AMD RDNA3 (`gfx1100`),
+running natively on Windows with HIP, plus a tray app with a status dashboard.
+Based on [rdna3-qwen4-opt](https://github.com/Theblackcat98/rdna3-qwen4-opt) (bespoke C++20/HIP engine),
+with a Windows port and further optimisations. Unofficial community project, not affiliated with Qwen/Alibaba or AMD.
+
+In short: **~150–195 tok/s output**, still ~157 tok/s at 124K context, roughly **twice as fast as
+llama.cpp/Ollama** on the same card, OpenAI-compatible API at `http://127.0.0.1:8085/v1`.
+
+> This file is the README of the project repository and is also put into the zip when the package is built.
+> Everything up to and including "Notes" applies to the ready-made package; [Development](#development-project-repository)
+> describes the repository (building, tests, benchmarks).
+
+---
+
+## What does it run on?
+
+### Graphics card
+
+The engine is compiled for **`gfx1100`** only.
+
+| GPU | Status |
+|---|---|
+| **Radeon RX 7900 XTX** (24 GB) | **tested**: all measurements below; all 40 MoE layers in VRAM, 128K context |
+| Radeon RX 7900 XT (20 GB) | run by the upstream author on **Linux** (12 of 40 MoE layers offloaded, ~150 tok/s); not tested on Windows |
+| RX 7900 GRE (16 GB), Radeon PRO W7800/W7900 | also `gfx1100`, but untested (GRE: much more offloading → slower) |
+| RX 7800 XT / 7700 XT (`gfx1101`), RX 7600 (`gfx1102`), RDNA2/RDNA4, NVIDIA, Intel | **no** |
+| Ryzen integrated graphics (e.g. 9950X3D `gfx1036`) | **no** – but it may coexist: the tray picks the discrete card (setting "GPU") |
+
+Tested both as an internal PCIe card (desktop) and as a Thunderbolt 3 eGPU (laptop). Ideally the monitor is
+connected to another GPU (e.g. the mainboard/iGPU output), so the XTX's VRAM stays free for the model.
+
+### Model
+
+Only **Qwen4-35B-A3B in the unsloth `UD-IQ4_XS` quantisation** (two GGUF files, ~30 GB, including the built-in
+MTP head `blk.40`). The kernels are tailored to exactly these tensor types and shapes
+(IQ4_XS experts, Q5_K/Q6_K/Q8_0 dense); other quantisations (e.g. `Q4_K_M`) or other models do not load.
+
+```
+Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf
+Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf   (both in the same folder)
+```
+
+You only select the **folder** (e.g. the downloaded `Qwen4-35B-A3B-GGUF`): the tray finds part 1 of the model in it
+or in a subfolder (up to 3 levels deep) and ignores `mmproj-*` / `mtp-*` files.
+
+### Clients
+
+Anything that speaks an **OpenAI-compatible API** (base URL `http://127.0.0.1:8085/v1`, model id
+`qwen4-35b-a3b`, any/empty API key). Tested: a coding agent (OpenAI provider, including tool calls,
+thinking and KV reuse across steps), curl/Python. The **native Ollama API**
+(`/api/chat`, `/api/generate`, `/api/tags`) is **not** supported.
+
+### Requirements
+
+| | |
+|---|---|
+| Operating system | Windows 10/11 x64 (tested: Windows 11 Pro, build 26300) |
+| Driver | AMD graphics driver with HIP 7 runtime (`amdhip64_7.dll` in `C:\Windows\System32`); tested: 32.0.31036.5004 ("AMD Software 26.Q3.1"). The HIP SDK is only needed for building, **not** for running. |
+| VRAM | ~21.4 GB at 128K context (measured 21,416 MiB of 24,560 MiB, 3.1 GB free) |
+| RAM | ~12 GB for the server (11 GB of embedding tables are loaded into RAM at start); ≥ 32 GB system RAM recommended |
+| Disk | model ~30 GB; on slow disks the **first** start after a reboot takes longer (see load time) |
+| Other | .NET Framework 4.8 (part of Windows) for the tray app; the Visual C++ runtime is included |
+
+---
+
+## Measured performance
+
+Test system: **RX 7900 XTX** as a **Thunderbolt 3 eGPU** (host link ≈ PCIe 3.0 x4, no ReBAR, no monitor
+on the card), Intel i7-11800H, 64 GB RAM, Windows 11 Pro, driver 32.0.31036.5004, engine `fc4e3f3`.
+Measured through the OpenAI API (`/v1/chat/completions`), 768 output tokens, one code and one prose prompt each.
+Values in tok/s, **code / prose**.
+
+**Desktop** (XTX in a PCIe slot, Ryzen 9 9950X3D, 32 GB DDR5-6000, monitor on the iGPU, driver 32.0.32029.2010,
+engine `20c0dba`, 128K, MTP 1): greedy **207–211 / 174–178**, thinking sampling **181–183 / 167–170**,
+load time 13–14 s. The tables below are the eGPU numbers.
+
+### Output speed (decode)
+
+| Profile | This engine, MTP 1 | This engine, MTP 2 | llama.cpp (ROCm, MTP 1) for comparison |
+|---|---|---|---|
+| greedy (temperature 0) | **192–196 / 170–171** | ≈ MTP 1 | 92–93 / 80–82 |
+| thinking sampling (temp 1.0, top_p 0.95, top_k 20) | **168–182 / 145–153** | – | 88 / 79 |
+
+- MTP = speculative decoding with the built-in draft head. **MTP 1 is the default** (fastest with
+  thinking); MTP 2 is now about as fast as MTP 1 even for greedy code, MTP 3 is slower.
+- The MTP acceptance rate (and therefore the speed) depends on the text: code ~65–85 %, prose ~50–60 %.
+- Agent workloads (Qwen Code tool call / patch / memory, ~10K-token prompts, thinking sampling):
+  176 / 163 / 158 tok/s (median of 5 seeds).
+- The engine's own benchmark without HTTP (`qwen4_hip_bench`, measured with engine `cff1f69`): no MTP 134 tok/s,
+  MTP 2 code 206–213 tok/s.
+
+### Long context (MTP 1, greedy, "needle in a haystack" found every time)
+
+| Prompt length | Prompt processing | Output | llama.cpp output |
+|---|---|---|---|
+| ~8K tokens | ~1,700 tok/s | **166 tok/s** | 80 tok/s |
+| ~60K tokens | ~1,600 tok/s | **167 tok/s** | 47 tok/s |
+| ~122K tokens (128K context) | ~1,550 tok/s | **157 tok/s** | – |
+
+Output speed hardly drops as the context grows (sparse attention).
+Short prompts (< 100 tokens) show ~500–750 tok/s prompt rate because fixed costs dominate.
+Follow-up requests of an agent whose prompt continues the previous conversation only process the new part
+(measured: 72–320 ms instead of 2.8–3.7 s at ~5–7K context).
+
+### Resources
+
+| | measured |
+|---|---|
+| Load time (model in the Windows file cache) | **~18–20 s** until "ready" |
+| Load time, cold from a USB hard disk (~180 MB/s) | ~100–200 s |
+| VRAM, 128K context / KV cache q4_0 | 21,416 MiB (all 40 MoE layers resident) |
+| Server RAM | 11.4 GB (working set) |
+| Server CPU when idle | ~0 % |
+| Tray app | 76 MB RAM, ~0 % CPU; no measurable effect on speed |
+| Package size | ~1.1 MB (server 2.7 MB, tray 0.1 MB, without the model) |
+
+---
+
+## Package contents
+
+| File | |
+|---|---|
+| `Qwen4Tray.exe` | tray app (start/stop, status dashboard, mini widget, settings) – for normal use |
+| `qwen4_hip_server.exe` | the server itself (OpenAI-compatible API) |
+| `start-server-console.cmd` / `.ps1` | start the server without the tray in a console window |
+| `benchmark.cmd` / `.ps1` | self-test & benchmark: checks system, GPU and answers, measures speed (see below) |
+| `qwen4-common.ps1` | helpers for the scripts (model folder, GPU selection) |
+| `msvcp140.dll`, `vcruntime140.dll`, `vcruntime140_1.dll` | Microsoft Visual C++ runtime (app-local) |
+| `VERSION.txt` | build information (commits, SHA256) |
+| `THIRD-PARTY-NOTICES.txt` | licence notices |
+
+## First start
+
+1. Extract the folder to a permanent location (e.g. `C:\Tools\qwen4-engine`).
+2. Start `Qwen4Tray.exe`. The first start creates `run\settings.ini`.
+3. Tell the tray where the model is: either put both GGUF files into a `models\` folder next to `Qwen4Tray.exe`,
+   or open tray menu **"Settings…"**, choose the model **folder** under "Model folder" (the line below shows which
+   file was found), "Save", then "Start server".
+4. GPU: "Automatic" (default) uses the supported (`gfx1100`) AMD GPU with the most memory – the XTX, also when a
+   Ryzen iGPU is present. If none is found (eGPU not plugged in, unsupported card), the tray says so instead of
+   starting the server.
+5. The tray icon turns amber (loading) and then green (ready).
+6. Optional: tray menu **"Self-test & benchmark …"** (or `benchmark.cmd`) checks that everything works and how fast it is.
+
+Nothing else needs to be installed: the AMD graphics driver brings the HIP runtime (`amdhip64_7.dll`), the Visual C++
+runtime is included, .NET Framework 4.8 is part of Windows. The HIP SDK is only needed to build the engine.
+
+## Self-test & benchmark
+
+`benchmark.cmd` (or tray menu **"Self-test & benchmark …"**) takes ~2–3 minutes (`benchmark.cmd -Quick`: ~1 minute)
+and uses the running server – or, if none answers, starts a temporary one (port 8099) and stops it afterwards:
+
+1. **System:** Windows, CPU, RAM, HIP runtime, list of AMD GPUs with architecture; the selected GPU must be `gfx1100`.
+2. **Server:** load time (temporary server), context, MTP, VRAM.
+3. **Answers** (greedy): arithmetic, knowledge, translation, thinking (`reasoning_content` + answer), tool call.
+4. **Speed:** code and prose prompt, 768 output tokens each, greedy and thinking sampling (MTP acceptance shown);
+   an ~8.5K-token prompt for the prompt processing speed.
+5. **Summary** against reference values (RX 7900 XTX in a PCIe slot) and `RESULT: engine works` or the failed checks.
+
+The report is saved as `run\benchmark-<date>.txt` – handy to compare setups or to attach to a bug report.
+Results below ~85 % of the reference usually mean: another program uses the GPU, the monitor is connected to the
+card, a Thunderbolt eGPU, Windows power-saving, an older driver, or a smaller card (RX 7900 XT/GRE).
+
+## Tray app
+
+- **Language:** German or English – tray menu **"Sprache / Language"** or in the settings; "Automatic" follows the
+  Windows display language.
+- **Icon colour:** grey = stopped, amber = loading, green = ready, blue = computing, red = error.
+- **Status window** (left click, or start `Qwen4Tray.exe` again; dark/light theme like Windows):
+  - Tiles: output and prompt speed of the last request, MTP acceptance (with average),
+    live GPU utilisation of the server, VRAM usage.
+  - **History** (5 min / 30 min / 2 h): GPU utilisation (server and other processes), output speed
+    per request, VRAM (server/other), generated tokens per minute. Hover over a chart = exact values.
+  - **Details** (paths, command line, counters) and **Server output** (log).
+- **Mini widget:** small always-on-top window – state, last speed, GPU/VRAM,
+  GPU temperature (from the driver, as in Task Manager; blue < 50 °C, yellow 50–84 °C, red ≥ 85 °C), GPU history of the last 3 minutes. Toggle it from the tray menu or the status window; drag it with the mouse
+  (snaps to screen edges), double-click = status window, right-click = menu (opacity, hide).
+- **Right-click menu:** status, mini widget, start/stop/restart server, MTP 0–3, settings…, language,
+  copy API URL, open server log, self-test & benchmark, "Load server on startup", "Start with Windows",
+  exit (also stops the server).
+- The server runs hidden, exempt from Windows power throttling and at high priority; it is stopped automatically
+  when the tray app exits (even if it crashes).
+- GPU values come from the Windows performance counters ("GPU Engine"); the first values appear a few
+  seconds after the start. The history is kept in memory only.
+- Runtime files: `run\settings.ini`, `run\server.log`. The server log has one `[req]` line per finished request:
+  client, prompt tokens, how many were reused from the cache (`mode=reuse`) or recomputed (`mode=full`/`cold`),
+  prefill and output time and speed, MTP acceptance.
+
+### Settings
+
+Tray menu **"Settings…"** (with a preview of the server command line). If a server parameter changes,
+the app asks whether to restart the server.
+
+| Setting | |
+|---|---|
+| Server program | path ("…" button to browse) |
+| Model folder | folder with the GGUF model ("…" button); part 1 is found automatically, a GGUF file path also works |
+| GPU | "Automatic" = supported (`gfx1100`) AMD GPU with the most memory, or a fixed HIP device (list with name, memory, architecture); the server is started with `HIP_VISIBLE_DEVICES` |
+| Address / port | `127.0.0.1:8085` (`0.0.0.0` = reachable from the network, **without authentication!**) |
+| Model ID | name in the API (default `qwen4-35b-a3b`) |
+| Context length | 131072 (128K, default); up to 262144 – more context = more VRAM |
+| MTP | 0 = off, 1 = recommended, 2/3 = more draft tokens |
+| KV cache, draft vocabulary, VRAM margin | `q4_0` / 49152 / 1024 MiB |
+| Reasoning | thinking on by default; keep reasoning of earlier turns (better KV reuse) |
+| Default sampling | only used when the client sends none (empty = server default) |
+| Extra arguments | further server arguments (`qwen4_hip_server.exe --help`) |
+| Tray & display | load server on startup, start with Windows, mini widget + opacity, language (automatic/German/English), theme (automatic/dark/light), unload an Ollama model before starting |
+
+All values are stored in `run\settings.ini` (edit by hand only while the tray is closed).
+
+## API
+
+- Base URL: `http://127.0.0.1:8085/v1`, model id `qwen4-35b-a3b`, any/empty API key.
+- OpenAI-compatible: `/v1/chat/completions` (including streaming, tool calls, thinking as `reasoning_content`),
+  `/v1/completions`, `/v1/models`.
+- llama.cpp-compatible: `/health`, `/props`, `/metrics` (Prometheus), `/tokenize`, `/detokenize`, `/completion`.
+- Thinking on/off per request: `"chat_template_kwargs": {"enable_thinking": true|false}`.
+- Recommended sampling (model card): without thinking `temperature 0.7, top_p 0.8, top_k 20, presence_penalty 1.5`;
+  with thinking `temperature 1.0, top_p 0.95, top_k 20`.
+- Prompts longer than the context are rejected with HTTP 400; the server keeps running.
+
+```bash
+curl http://127.0.0.1:8085/v1/chat/completions -H "Content-Type: application/json" -d '{
+  "model": "qwen4-35b-a3b",
+  "messages": [{"role": "user", "content": "Hello!"}],
+  "chat_template_kwargs": {"enable_thinking": false}
+}'
+```
+
+## Console instead of tray
+
+```
+start-server-console.cmd [MTP] [port]      e.g.  start-server-console.cmd 1 8085
+```
+
+Uses the model folder and GPU from `run\settings.ini` (if present), else `models\` next to the script and the
+AMD GPU with the most memory. Closing the window stops the server.
+
+## Notes
+
+- Only ever run **one** server on the GPU (tray, console, llama.cpp/Ollama): there is not enough VRAM for two.
+- Start the tray normally (Explorer, Start menu, autostart). If a script or an agent starts it from its own console,
+  the tray – and with it the server – ends when that console's process tree ends.
+- If something else runs on the card at the same time (games, other AI programs), both get slower;
+  the status window shows the GPU load of other processes.
+- Licences: the tray, scripts and tools of this repository are Apache-2.0 (`LICENSE`). The engine
+  (rdna3-qwen4-opt) comes from an upstream project that has no licence file yet – until it has one, the engine
+  binary in the package is for private use only.
+
+---
+
+## Development (project repository)
+
+This section only concerns the source repository, not the zip package.
+
+### Layout
+
+| Path | Contents |
+|---|---|
+| `src/rdna3-qwen4-opt/` | engine source as a **git submodule**: [fischerf/rdna3-qwen4-opt](https://github.com/fischerf/rdna3-qwen4-opt), branch `windows-port` = upstream [Theblackcat98/rdna3-qwen4-opt](https://github.com/Theblackcat98/rdna3-qwen4-opt) + the Windows port and optimisations |
+| `engine-hip/windows/` | `build-engine.ps1`, `start-qwen4-engine.ps1` (console server), `start-engine-server.ps1` + `run-bench.ps1` (measurements), `package-dist.ps1` + `dist-files/` (package, incl. the self-test `benchmark.ps1`) |
+| `engine-hip/windows/tray/` | tray app `Qwen4Tray.cs` (C# 7.3, .NET Framework 4.8, WinForms) + `build-tray.ps1` |
+| `engine-hip/microbench/` | HIP microbenchmarks (launch/sync latency, small H2D copies, kernel timing) |
+| `bench/` | benchmarks and helper scripts (see below) |
+| `logs/` | selected measurement logs behind the numbers above |
+| `run/`, `dist/`, `models/` | tray runtime files, built packages, optional model folder (not in git) |
+
+Clone with the engine: `git clone --recurse-submodules https://github.com/fischerf/qwen4-hip-engine.git` (or `git submodule update --init` afterwards).
+
+### Build tools
+
+- **AMD HIP SDK for Windows 7.2.3** (`C:\Program Files\AMD\ROCm\`, environment variable `HIP_PATH`; provides clang 21)
+- **Visual Studio 2019** (16.11, C++ libraries + Windows SDK 10.0.19041) – clang uses its headers/libs,
+  the tray app its C# compiler; the VC++ runtime DLLs for the package come from the VS redist
+- **CMake** and **Ninja**, **Python 3** (benchmarks only), **git**
+- Without Visual Studio the tray can be built with Mono inside a WSL distribution (`apt install mono-devel`;
+  `build-tray.ps1 -WslDistro <name>` runs `build-tray-wsl.sh` there)
+
+### Building
+
+```powershell
+# Engine (server, benchmark, tests) -> src\rdna3-qwen4-opt\engine\build-win\
+powershell -ExecutionPolicy Bypass -File engine-hip\windows\build-engine.ps1 [-Clean] [-Target qwen4_hip_server]
+
+# Tray app -> engine-hip\windows\tray\bin\Qwen4Tray.exe (close the tray first, otherwise the exe is locked)
+powershell -ExecutionPolicy Bypass -File engine-hip\windows\tray\build-tray.ps1
+
+# Package -> dist\qwen4-engine-win-x64-<date>.zip (close the tray first; -BuildEngine also rebuilds the server)
+powershell -ExecutionPolicy Bypass -File engine-hip\windows\package-dist.ps1 [-BuildEngine]
+```
+
+The package contains the server, the tray, the VC++ runtime, the files from `engine-hip\windows\dist-files\`, this README
+and a `VERSION.txt` (commits, HIP SDK/driver version, SHA256). `package-dist.ps1` deletes
+`dist\qwen4-engine\` in the process – if the tray runs from there, back up `run\settings.ini` first.
+
+### Tests
+
+```powershell
+$env:QWEN4_MODEL = '<model folder>\Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf'
+src\rdna3-qwen4-opt\engine\build-win\test_kernels.exe      # kernels against a CPU reference
+src\rdna3-qwen4-opt\engine\build-win\test_parity.exe       # MTP output identical to T=1
+# also: test_tokenizer, test_gguf_vram, test_attn_gdn
+```
+
+Before GPU tests, make sure the card is free (no other server, no other GPU programs).
+
+### Benchmarks
+
+```powershell
+# Start a server for measurements (port 8086, 64K context, power throttling off, log in logs\win-engine\)
+powershell -ExecutionPolicy Bypass -File engine-hip\windows\start-engine-server.ps1 -Mtp 1 -Port 8086
+
+# Speed through the API: code and prose prompt, 768 tokens; profiles greedy | rec | think
+python -I bench\bench_server.py 8086 <label> 2 greedy
+
+# Long context / thinking / streaming / needle in a haystack
+python -I bench\long_context.py 8086 <label> 8000,32000,60000
+
+# Engine directly, without HTTP (log in logs\win-engine\bench-<label>.log)
+powershell -ExecutionPolicy Bypass -File engine-hip\windows\run-bench.ps1 -Label <label> -BenchArgs '--mtp 2 --n-gen 768'
+```
+
+For comparable numbers measure greedy (temperature 0) and exempt the server process from Windows power
+throttling (`bench\no_throttle.ps1`; the start scripts and the tray do this automatically).
+Kernel profile of a decode step: `QWEN4_KPROF=1` + `qwen4_hip_bench --kprof N --mtp k`;
+`python -I bench\kprof_floor.py <log>` ranks its kernels against the memory-bandwidth floor.
+
+Prompt-cache reuse in real use: `python -I bench\reuse_stats.py [server.log]` (default: the tray log in
+`dist\qwen4-engine\run\`) sums the `[req]` lines – prefill time per mode and how much of it a rewindable cache
+could have saved. `bench\reuse_log_check.py <port>` exercises the cold / reuse / full paths against a test server.

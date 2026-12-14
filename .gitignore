@@ -1,0 +1,18 @@
+# Build outputs and binaries
+build-win/
+bin/
+*.exe
+*.dll
+*.obj
+*.pdb
+
+__pycache__/
+*.pyc
+
+# Logs are kept (they back the numbers in the README)
+!/logs/**/*.log
+
+# Tray runtime files, packaged builds, local model folder
+/run/
+/dist/
+/models/

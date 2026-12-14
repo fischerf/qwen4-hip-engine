@@ -1,0 +1,4 @@
+﻿mtp2-lzoff code  run1: gen   89.51 t/s (768 tok)  prompt    66.9 t/s  draft acc 427/680 = 62.8%
+mtp2-lzoff code  run2: gen   96.85 t/s (768 tok)  prompt     8.4 t/s  draft acc 438/657 = 66.7%
+mtp2-lzoff prose run1: gen   77.89 t/s (693 tok)  prompt    69.4 t/s  draft acc 308/768 = 40.1%
+mtp2-lzoff prose run2: gen   75.14 t/s (708 tok)  prompt     8.4 t/s  draft acc 307/800 = 38.4%
