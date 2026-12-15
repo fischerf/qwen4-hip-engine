@@ -12,6 +12,8 @@ llama.cpp/Ollama** on the same card, OpenAI-compatible API at `http://127.0.0.1:
 > Everything up to and including "Notes" applies to the ready-made package; [Development](#development-project-repository)
 > describes the repository (building, tests, benchmarks).
 
+![Status dashboard of the tray app: output speed, prompt processing, MTP acceptance, GPU load and VRAM; mini widget at the bottom right](docs/qwe4-engine.webp)
+
 ---
 
 ## What does it run on?
