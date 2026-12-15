@@ -20,4 +20,10 @@ if (-not (Test-Path (Join-Path $build 'build.ninja'))) {
 }
 cmake --build $build --target $Target
 if ($LASTEXITCODE -ne 0) { throw "build failed ($LASTEXITCODE)" }
+# Record the HIP SDK version next to the binaries: package-dist.ps1 puts it into VERSION.txt, also when the exe was
+# built on another machine (or in Windows Sandbox) and the packaging host has no HIP SDK.
+$hipVer = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
+           ? { $_.DisplayName -eq 'HIP SDK Core' } | Select-Object -First 1).DisplayVersion
+if (-not $hipVer) { $hipVer = Split-Path $hip -Leaf }   # e.g. ...\AMD\ROCm\7.2
+[IO.File]::WriteAllText((Join-Path $build 'hip-sdk-version.txt'), "$hipVer`r`n")
 Get-ChildItem $build -Filter *.exe | Select-Object Name, Length

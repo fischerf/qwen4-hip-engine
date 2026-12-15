@@ -2,7 +2,8 @@
 #   powershell -ExecutionPolicy Bypass -File engine-hip\windows\package-dist.ps1 [-BuildEngine]
 # Rebuilds the tray app (and the engine with -BuildEngine), stages dist\qwen4-engine\ and zips it.
 # Package contents: server, tray, VC++ runtime, engine-hip\windows\dist-files\*, the project README.md, VERSION.txt.
-param([switch]$BuildEngine)
+#   -WslDistro: WSL distribution for the Mono tray build on hosts without Visual Studio (see tray\build-tray.ps1)
+param([switch]$BuildEngine, [string]$WslDistro = 'Ubuntu-qwen4-hip')
 $ErrorActionPreference = 'Stop'
 $root    = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $engine  = Join-Path $root 'src\rdna3-qwen4-opt'
@@ -15,14 +16,15 @@ $zip     = Join-Path $dist ("qwen4-engine-win-x64-{0:yyyyMMdd}.zip" -f (Get-Date
 
 if (Get-Process Qwen4Tray -ErrorAction SilentlyContinue) { throw 'Qwen4Tray.exe is running - close it first (the exe is rebuilt).' }
 if ($BuildEngine) { & (Join-Path $PSScriptRoot 'build-engine.ps1') -Target qwen4_hip_server | Out-Host }
-& (Join-Path $PSScriptRoot 'tray\build-tray.ps1') | Out-Null
+& (Join-Path $PSScriptRoot 'tray\build-tray.ps1') -WslDistro $WslDistro | Out-Null
 foreach ($f in $server, $tray) { if (-not (Test-Path $f)) { throw "Missing $f" } }
 
 $crtDlls = 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll'
-$crt = Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft Visual Studio\2019\Community\VC\Redist\MSVC" -Directory -ErrorAction SilentlyContinue |
+$crt = Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft Visual Studio\2019\*\VC\Redist\MSVC" -Directory -ErrorAction SilentlyContinue |
        Sort-Object Name -Descending | % { Join-Path $_.FullName 'x64\Microsoft.VC142.CRT' } | ? { Test-Path $_ } | Select-Object -First 1
-# Host without Visual Studio (desktop): reuse the runtime DLLs and the HIP SDK version of the previous package
-# (the engine is built on the laptop; the server exe comes from build-win either way).
+# Host without Visual Studio: runtime DLLs from the previous package (dist\qwen4-engine), else from System32 (the
+# installed VC++ redistributable). The server exe comes from build-win either way (built here, on another machine
+# or in Windows Sandbox).
 $prevVersion = Join-Path $stage 'VERSION.txt'
 $prevHip = if (Test-Path $prevVersion) { [regex]::Match((Get-Content $prevVersion -Raw), 'AMD HIP SDK (\S+),').Groups[1].Value } else { '' }
 if (-not $crt) {
@@ -57,9 +59,16 @@ foreach ($f in @(Get-ChildItem $files -File) + @(Get-Item $readme)) {
 $engineCommit  = (git -C $engine log -1 --format='%h %s')
 $engineDirty   = if (git -C $engine status --porcelain --untracked-files=no) { ' (+ uncommitted changes)' } else { '' }
 $projectCommit = (git -C $root log -1 --format='%h %s')
-$hip = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
-        ? { $_.DisplayName -eq 'HIP SDK Core' } | Select-Object -First 1).DisplayVersion
-if (-not $hip) { $hip = $prevHip }   # SDK not installed on this host (desktop): keep the version the exe was built with
+# HIP SDK version the exe was built with: written by build-engine.ps1 next to the exe (survives copying build-win
+# from another machine), else the SDK installed here, else the previous package's VERSION.txt.
+$hipFile = Join-Path (Split-Path $server -Parent) 'hip-sdk-version.txt'
+$hip = if (Test-Path $hipFile) { (Get-Content $hipFile -Raw).Trim() } else { '' }
+if (-not $hip) {
+    $hip = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
+            ? { $_.DisplayName -eq 'HIP SDK Core' } | Select-Object -First 1).DisplayVersion
+}
+if (-not $hip) { $hip = $prevHip }
+if (-not $hip) { $hip = 'unknown'; Write-Warning "HIP SDK version unknown (no $hipFile, no HIP SDK installed, no previous package)" }
 # Discrete card first ("Radeon RX/PRO"): on the desktop the Ryzen iGPU "AMD Radeon(TM) Graphics" has its own driver version.
 $radeon = 'Radeon.*\b(RX|PRO)\b'
 $drv = (Get-CimInstance Win32_VideoController | ? Name -match $radeon | Select-Object -First 1).DriverVersion

@@ -277,6 +277,7 @@ This section only concerns the source repository, not the zip package.
 | `src/rdna3-qwen4-opt/` | engine source as a **git submodule**: [fischerf/rdna3-qwen4-opt](https://github.com/fischerf/rdna3-qwen4-opt), branch `windows-port` = upstream [Theblackcat98/rdna3-qwen4-opt](https://github.com/Theblackcat98/rdna3-qwen4-opt) + the Windows port and optimisations |
 | `engine-hip/windows/` | `build-engine.ps1`, `start-qwen4-engine.ps1` (console server), `start-engine-server.ps1` + `run-bench.ps1` (measurements), `package-dist.ps1` + `dist-files/` (package, incl. the self-test `benchmark.ps1`) |
 | `engine-hip/windows/tray/` | tray app `Qwen4Tray.cs` (C# 7.3, .NET Framework 4.8, WinForms) + `build-tray.ps1` |
+| `engine-hip/windows/sandbox/` | engine build in Windows Sandbox for hosts without the build tools (`build-engine-sandbox.ps1`) |
 | `engine-hip/microbench/` | HIP microbenchmarks (launch/sync latency, small H2D copies, kernel timing) |
 | `bench/` | benchmarks and helper scripts (see below) |
 | `logs/` | selected measurement logs behind the numbers above |
@@ -292,6 +293,12 @@ Clone with the engine: `git clone --recurse-submodules https://github.com/fische
 - **CMake** and **Ninja**, **Python 3** (benchmarks only), **git**
 - Without Visual Studio the tray can be built with Mono inside a WSL distribution (`apt install mono-devel`;
   `build-tray.ps1 -WslDistro <name>` runs `build-tray-wsl.sh` there)
+- Without HIP SDK / Visual Studio / CMake / Ninja on the host the engine can be built in **Windows Sandbox**
+  (Windows 11 24H2+, `wsb.exe`): `engine-hip\windows\sandbox\build-engine-sandbox.ps1 -Cache <folder>` installs
+  HIP SDK Core (only `ROCm_SDK_Core.msi` from the AMD installer, no driver), the VS 2019 Build Tools, CMake and Ninja
+  into the disposable sandbox and writes the exes to `build-win\`. The installers go into `<folder>\downloads\`
+  (list in the script header); the first run (~2.5 h) keeps a snapshot of MSVC + Windows SDK in `<folder>`, later
+  runs take ~3-5 min.
 
 ### Building
 
@@ -303,12 +310,15 @@ powershell -ExecutionPolicy Bypass -File engine-hip\windows\build-engine.ps1 [-C
 powershell -ExecutionPolicy Bypass -File engine-hip\windows\tray\build-tray.ps1
 
 # Package -> dist\qwen4-engine-win-x64-<date>.zip (close the tray first; -BuildEngine also rebuilds the server)
-powershell -ExecutionPolicy Bypass -File engine-hip\windows\package-dist.ps1 [-BuildEngine]
+powershell -ExecutionPolicy Bypass -File engine-hip\windows\package-dist.ps1 [-BuildEngine] [-WslDistro <name>]
 ```
 
 The package contains the server, the tray, the VC++ runtime, the files from `engine-hip\windows\dist-files\`, this README
 and a `VERSION.txt` (commits, HIP SDK/driver version, SHA256). `package-dist.ps1` deletes
 `dist\qwen4-engine\` in the process – if the tray runs from there, back up `run\settings.ini` first.
+The package can be built on a host without Visual Studio and HIP SDK: the VC++ runtime DLLs then come from
+`System32` (installed VC++ redistributable), the HIP SDK version from `build-win\hip-sdk-version.txt` (written by
+`build-engine.ps1`, so copy it along when `build-win\` comes from another machine).
 
 ### Tests
 
