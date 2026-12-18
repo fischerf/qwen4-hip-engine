@@ -780,10 +780,91 @@ namespace Qwen4Tray
             }
         }
 
+        // Other processes' dedicated memory on the server's adapter in MiB, one entry per process name, largest first.
+        public List<KeyValuePair<string, double>> TopOthers(int pid)
+        {
+            var res = new List<KeyValuePair<string, double>>();
+            lock (gate)
+            {
+                try
+                {
+                    string luid = Luid;
+                    if (luid == null) return res;
+                    if (memCat == null) memCat = new PerformanceCounterCategory("GPU Process Memory");
+                    var ded = memCat.ReadCategory()["Dedicated Usage"];
+                    if (ded == null) return res;
+                    string pidTag = "pid_" + pid + "_";
+                    var byName = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+                    foreach (InstanceData d in ded.Values)
+                    {
+                        string k = d.InstanceName;
+                        if (k.IndexOf(luid, StringComparison.OrdinalIgnoreCase) < 0 || k.StartsWith(pidTag, StringComparison.OrdinalIgnoreCase)) continue;
+                        if (d.RawValue < 16L * 1024 * 1024 || !k.StartsWith("pid_", StringComparison.OrdinalIgnoreCase)) continue;
+                        int e = k.IndexOf('_', 4), other;
+                        if (e < 0 || !int.TryParse(k.Substring(4, e - 4), out other)) continue;
+                        string name;
+                        try { using (var pr = Process.GetProcessById(other)) name = pr.ProcessName; } catch { continue; }
+                        double x;
+                        byName.TryGetValue(name, out x);
+                        byName[name] = x + d.RawValue / 1048576.0;
+                    }
+                    res.AddRange(byName);
+                    res.Sort((a, b) => b.Value.CompareTo(a.Value));
+                }
+                catch { }
+            }
+            return res;
+        }
+
         static string LuidOf(string instance)
         {
             int a = instance.IndexOf("luid_", StringComparison.OrdinalIgnoreCase), b = instance.IndexOf("_phys", StringComparison.OrdinalIgnoreCase);
             return a >= 0 && b > a ? instance.Substring(a, b - a) : null;
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Which display adapter shows the desktop (EnumDisplayDevices: one entry per adapter output, DeviceString = adapter
+    // name). Used for the "VRAM full" hint: if the server's GPU drives the desktop and another GPU exists, moving the
+    // monitor cable frees the desktop's VRAM (dwm) on the server's GPU.
+    // ---------------------------------------------------------------------------------------------------------------
+    static class DisplayInfo
+    {
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        struct DisplayDevice
+        {
+            public int cb;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string DeviceName;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceString;
+            public int StateFlags;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceID;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceKey;
+        }
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplayDevices(string device, uint devNum, ref DisplayDevice dd, uint flags);
+        const int AttachedToDesktop = 1;
+
+        public static void Query(string gpuName, out bool desktopOnGpu, out List<string> otherGpus)
+        {
+            desktopOnGpu = false;
+            otherGpus = new List<string>();
+            try
+            {
+                for (uint i = 0; i < 64; i++)
+                {
+                    var dd = new DisplayDevice();
+                    dd.cb = Marshal.SizeOf(typeof(DisplayDevice));
+                    if (!EnumDisplayDevices(null, i, ref dd, 0)) break;
+                    string n = (dd.DeviceString ?? "").Trim();
+                    if (n.Length == 0 || n.IndexOf("Microsoft", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        n.IndexOf("Remote", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("Virtual", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                    if (!string.IsNullOrEmpty(gpuName) && string.Equals(n, gpuName.Trim(), StringComparison.OrdinalIgnoreCase))
+                    {
+                        if ((dd.StateFlags & AttachedToDesktop) != 0) desktopOnGpu = true;
+                    }
+                    else if (!otherGpus.Contains(n)) otherGpus.Add(n);
+                }
+            }
+            catch { }
         }
     }
 
@@ -829,6 +910,14 @@ namespace Qwen4Tray
         public Dictionary<string, double> Metrics { get; private set; }
         public double VramTotalGb { get; private set; }
         public HipDevice ActiveGpu { get; private set; }     // HIP device the server was started on (null = unknown)
+        // VRAM spill (server /metrics qwen4_vram_spill_mib, Windows only): WDDM placed part of the server's GPU memory in
+        // system RAM because the GPU is full → ~10 % slower decode. VramHint = what to do about it (null = no spill).
+        public const double SpillWarnMiB = 64;
+        public string VramHint { get; private set; }
+        public double VramSpillMiB { get; private set; }
+        int spillHits;
+        bool spillWarned;
+        DateTime nextHintAt;
         public string ActiveModel { get; private set; }      // GGUF file the server was started with
         public string LogFile { get { return Path.Combine(Cfg.RunDir, "server.log"); } }
         public int Pid { get { try { return proc != null && !proc.HasExited ? proc.Id : 0; } catch { return 0; } } }
@@ -870,6 +959,7 @@ namespace Qwen4Tray
 
             icon = new NotifyIcon { ContextMenuStrip = menu, Visible = true };
             icon.DoubleClick += delegate { ShowStatus(); };
+            icon.BalloonTipClicked += delegate { if (VramHint != null) ShowStatus(); };
             icon.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) ShowStatus(); };
 
             timer = new System.Windows.Forms.Timer { Interval = 1000 };
@@ -1048,6 +1138,7 @@ namespace Qwen4Tray
                 StartedAt = DateTime.Now;
                 LoadSeconds = 0;
                 Health = null; Metrics = null; healthFails = 0; baseReq = -1;
+                VramHint = null; VramSpillMiB = 0; spillHits = 0; spillWarned = false; nextHintAt = DateTime.MinValue;
                 SetState(ServerState.Starting, "");
             }
             catch (Exception ex) { Fail(L.T("Start fehlgeschlagen: ", "Start failed: ") + ex.Message); }
@@ -1152,7 +1243,12 @@ namespace Qwen4Tray
                     {
                         var t = Http(baseUrl + "/metrics", 2000);
                         m = t == null ? null : ParseMetrics(t);
-                        BeginInvokeUi(delegate { OnMetrics(m); });
+                        // VRAM spill: build the hint here (perf counters + display enumeration), refreshed every 30 s.
+                        string hint = null;
+                        double sp;
+                        if (m != null && m.TryGetValue("qwen4_vram_spill_mib", out sp) && sp >= SpillWarnMiB && DateTime.Now >= nextHintAt)
+                            hint = BuildVramHint(sp, pid);
+                        BeginInvokeUi(delegate { OnMetrics(m, hint); });
                     }
                 }
                 catch { }
@@ -1221,7 +1317,7 @@ namespace Qwen4Tray
             }
         }
 
-        void OnMetrics(Dictionary<string, double> m)
+        void OnMetrics(Dictionary<string, double> m, string hint)
         {
             if (proc == null) return;
             if (m == null)
@@ -1231,6 +1327,7 @@ namespace Qwen4Tray
             }
             healthFails = 0;
             Metrics = m;
+            CheckVramSpill(hint);
             double used = Metric("qwen4_vram_used_mib"), free = Metric("qwen4_vram_free_mib");
             if (used > 0 && free >= 0) VramTotalGb = (used + free) / 1024.0;
 
@@ -1252,6 +1349,77 @@ namespace Qwen4Tray
             }
             if (State != ServerState.Ready) SetState(ServerState.Ready, "");
             UpdateTooltip();
+        }
+
+        // Warn once per server run when the spill persists for 3 polls (~6 s; a short blip during a big allocation is
+        // ignored); the hint stays in the status window until the spill is gone.
+        void CheckVramSpill(string hint)
+        {
+            double spill = Metric("qwen4_vram_spill_mib");
+            if (double.IsNaN(spill)) return; // server without WDDM metrics (older build)
+            VramSpillMiB = spill;
+            if (spill < SpillWarnMiB)
+            {
+                if (spill < SpillWarnMiB / 2 && VramHint != null) { Log("[tray] VRAM spill gone (" + spill.ToString("0") + " MiB)"); VramHint = null; }
+                if (spill < SpillWarnMiB / 2) spillHits = 0;
+                return;
+            }
+            if (hint != null) nextHintAt = DateTime.Now.AddSeconds(30);
+            if (++spillHits < 3) return;
+            if (hint != null || VramHint == null) VramHint = hint ?? BuildVramHint(spill, Pid);
+            if (spillWarned) return;
+            spillWarned = true;
+            Log("[tray] WARNING: " + VramHint.Replace(Environment.NewLine, " "));
+            icon.ShowBalloonTip(10000, L.T("Qwen4 Engine: VRAM voll", "Qwen4 Engine: VRAM full"),
+                string.Format(Ui.Cul, L.T("Windows hat ~{0:N0} MB in den Arbeitsspeicher ausgelagert, die Ausgabe ist ca. 10 % langsamer. Klicken für Abhilfe.",
+                                          "Windows moved ~{0:N0} MB into system RAM, output is about 10 % slower. Click for how to fix it."), spill),
+                ToolTipIcon.Warning);
+        }
+
+        // What to do about a VRAM spill, tailored to this machine: desktop on the server's GPU + another GPU present →
+        // move the display; the largest other users of the GPU; per-app GPU assignment; smaller KV cache / context.
+        static readonly string[] NotClosable =
+        {
+            "csrss", "explorer", "shellexperiencehost", "startmenuexperiencehost", "searchhost", "searchapp", "lockapp",
+            "textinputhost", "shellhost", "applicationframehost", "systemsettings", "qwen4tray"
+        };
+
+        string BuildVramHint(double spill, int pid)
+        {
+            var cu = Ui.Cul;
+            var ag = ActiveGpu;
+            bool desktopOnGpu;
+            List<string> otherGpus;
+            DisplayInfo.Query(ag != null ? ag.Name : null, out desktopOnGpu, out otherGpus);
+            var users = gpu.TopOthers(pid);
+            double dwm = 0;
+            var apps = new List<string>();
+            foreach (var u in users)
+            {
+                if (string.Equals(u.Key, "dwm", StringComparison.OrdinalIgnoreCase)) { dwm = u.Value; continue; }
+                if (Array.IndexOf(NotClosable, u.Key.ToLowerInvariant()) >= 0) continue; // Windows shell / this tray
+                if (apps.Count < 5 && u.Value >= 32) apps.Add(string.Format(cu, "{0} {1:N0} MB", u.Key, u.Value));
+            }
+            string nl = Environment.NewLine;
+            var sb = new StringBuilder();
+            sb.Append(string.Format(cu, L.T("VRAM voll: Windows hat ~{0:N0} MB des Servers in den Arbeitsspeicher ausgelagert, die Ausgabe ist dadurch ca. 10 % langsamer. Abhilfe:",
+                                            "VRAM full: Windows moved ~{0:N0} MB of the server into system RAM, so output is about 10 % slower. To fix it:"), spill));
+            if (desktopOnGpu && otherGpus.Count > 0)
+                sb.Append(nl).Append(string.Format(cu, L.T("• Bildschirm an die andere Grafik ({0}) anschließen bzw. den Desktop nur dort anzeigen{1}",
+                                                           "• Connect the monitor to the other GPU ({0}) or show the desktop only there{1}"),
+                    otherGpus[0], dwm >= 64 ? string.Format(cu, L.T(" – der Desktop belegt auf dieser GPU {0:N0} MB", " – the desktop uses {0:N0} MB on this GPU"), dwm) : ""));
+            if (apps.Count > 0)
+                sb.Append(nl).Append(L.T("• Programme schließen, die diese GPU nutzen: ", "• Close apps that use this GPU: ")).Append(string.Join(", ", apps.ToArray()));
+            else
+                sb.Append(nl).Append(L.T("• Programme schließen, die diese GPU nutzen (Task-Manager > Details > Spalte „Dedizierter GPU-Speicher“)",
+                                         "• Close apps that use this GPU (Task Manager > Details > column \"Dedicated GPU memory\")"));
+            if (otherGpus.Count > 0)
+                sb.Append(nl).Append(L.T("• oder diese Programme einer anderen GPU zuweisen: Einstellungen > System > Anzeige > Grafik > App > Optionen > Energiesparmodus (danach App neu starten)",
+                                         "• or assign them to another GPU: Settings > System > Display > Graphics > app > Options > Power saving (then restart the app)"));
+            sb.Append(nl).Append(Cfg.Kv == "q8_0"
+                ? L.T("• oder in den Einstellungen KV-Cache q4_0 bzw. einen kleineren Kontext wählen", "• or choose KV cache q4_0 or a smaller context in the settings")
+                : L.T("• oder in den Einstellungen einen kleineren Kontext wählen", "• or choose a smaller context in the settings"));
+            return sb.ToString();
         }
 
         public double Metric(string key)
@@ -2381,9 +2549,13 @@ namespace Qwen4Tray
                 case ServerState.Error: detail = ctx.StateText; break;
                 default: detail = L.T("Server läuft nicht", "Server not running") + "   ·   " + c.ApiUrl; break;
             }
+            bool spill = ctx.State == ServerState.Ready && ctx.VramHint != null;
+            if (spill)
+                detail = string.Format(Ui.Cul, L.T("VRAM voll – ~{0:N0} MB in den RAM ausgelagert, ca. 10 % langsamer (Abhilfe: Details > VRAM)",
+                                                   "VRAM full – ~{0:N0} MB moved to system RAM, about 10 % slower (fix: Details > VRAM)"), ctx.VramSpillMiB);
             int right = Buttons != null ? Buttons.Left - Ui.D(12) : Width - Ui.D(12);
             Ui.TextIn(g, detail, Fx.Small, new Rectangle(x + Ui.D(22), ty + hs.Height + Ui.D(2), Math.Max(10, right - x - Ui.D(22)), Ui.D(18)),
-                      ctx.State == ServerState.Error ? p.Crit : p.Ink2, 0);
+                      ctx.State == ServerState.Error ? p.Crit : spill ? p.Warn : p.Ink2, 0);
         }
     }
 
@@ -2826,7 +2998,12 @@ namespace Qwen4Tray
             if (s != null && !double.IsNaN(s.VramSrv))
                 vram += string.Format(cu, L.T("  ·  laut Windows: Server {0:N2} GB, andere Prozesse {1:N2} GB",
                                                "  ·  per Windows: server {0:N2} GB, other processes {1:N2} GB"), s.VramSrv, s.VramOther);
+            double budget = ctx.Metric("qwen4_vram_budget_mib"), local = ctx.Metric("qwen4_vram_local_mib");
+            if (!double.IsNaN(budget) && !double.IsNaN(local) && ctx.VramHint == null)
+                vram += string.Format(cu, L.T("  ·  Reserve bis zum Auslagern {0:N1} GB", "  ·  headroom before spilling {0:N1} GB"), Math.Max(0, budget - local) / 1024);
+            if (ctx.VramHint != null) vram += Environment.NewLine + ctx.VramHint;
             Set("vram", vram);
+            values["vram"].ForeColor = ctx.VramHint != null ? Pal.Cur.Warn : Pal.Cur.Ink;
             long ram = ctx.ServerRamBytes;
             Set("ram", ram > 0 ? (ram / 1073741824.0).ToString("N1", cu) + " GB" : "–");
             Set("cpu", s != null && !double.IsNaN(s.Cpu) ? s.Cpu.ToString("N1", cu) + " %" : "–");
@@ -3171,8 +3348,10 @@ namespace Qwen4Tray
             cbMtp = Cb(new[] { L.T("0 – aus", "0 – off"), L.T("1 – empfohlen", "1 – recommended"), "2", "3" }, false);
             Row(Lg, L.T("MTP (Draft-Tokens)", "MTP (draft tokens)"), cbMtp, null,
                 L.T("Spekulatives Decoding; 1 ist mit Thinking am schnellsten", "Speculative decoding; 1 is fastest with thinking"));
-            cbKv = Cb(new[] { L.T("q4_0 (Standard)", "q4_0 (default)"), "q8_0" }, false);
-            Row(Lg, L.T("KV-Cache-Format", "KV cache format"), cbKv, null, L.T("q8_0 braucht etwa doppelt so viel KV-Speicher", "q8_0 needs about twice the KV memory"));
+            cbKv = Cb(new[] { L.T("q4_0 (Standard)", "q4_0 (default)"), L.T("q8_0 (genauer)", "q8_0 (more accurate)") }, false);
+            Row(Lg, L.T("KV-Cache-Format", "KV cache format"), cbKv, null,
+                L.T("q8_0: genauere Ausgabe, braucht bei 128K ~0,7 GB mehr VRAM. Passt es nicht, meldet das Statusfenster „VRAM voll“",
+                    "q8_0: more accurate output, needs ~0.7 GB more VRAM at 128K. If it doesn't fit, the status window shows \"VRAM full\""));
             nuDraft = Nu(4096, 262144, 4096); Row(Lg, L.T("Draft-Vokabular", "Draft vocabulary"), nuDraft, null, null);
             nuMargin = Nu(0, 8192, 128); Row(Lg, L.T("VRAM-Reserve (MiB)", "VRAM margin (MiB)"), nuMargin, null, null);
             ckReason = Ck(L.T("Denken (Reasoning) standardmäßig an", "Thinking (reasoning) on by default")); RowCk(Lg, ckReason);
