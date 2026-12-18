@@ -2587,6 +2587,8 @@ namespace Qwen4Tray
             new[] { "load", "Ladezeit", "Load time" }, new[] { "vram", "VRAM", "VRAM" }, new[] { "ram", "RAM (Server)", "RAM (server)" },
             new[] { "cpu", "CPU (Server)", "CPU (server)" }, new[] { "gpu", "GPU", "GPU" }, new[] { "req", "Anfragen", "Requests" },
             new[] { "gen", "Generierte Tokens", "Generated tokens" }, new[] { "prompt", "Prompt-Tokens", "Prompt tokens" },
+            new[] { "kvreuse", "KV-Cache (seit Serverstart)", "KV cache (since server start)" },
+            new[] { "draftx", "Draft-Vokabular aus dem Prompt", "Draft vocabulary from the prompt" },
             new[] { "last", "Letzte Anfrage", "Last request" }, new[] { "avg", "Ø letzte 20 Anfragen", "Ø last 20 requests" },
             new[] { "cmd", "Kommandozeile", "Command line" }
         };
@@ -3017,6 +3019,8 @@ namespace Qwen4Tray
             Set("req", Ui.N(req, "N0"));
             Set("gen", Ui.N(gen, "N0"));
             Set("prompt", Ui.N(pr, "N0"));
+            Set("kvreuse", CacheText(pr));
+            Set("draftx", DraftExtraText(gen));
             string mtpLast = lr != null && c.Mtp > 0 ? string.Format(cu, L.T(" · MTP-Treffer {0:N0} %", " · MTP acceptance {0:N0} %"), lr.Acc * 100) : "";
             Set("last", lr == null ? "–" : string.Format(cu, L.T("{0:HH:mm:ss} ({1}): {2:N1} tok/s Ausgabe · {3:N0} tok/s Prompt{4} · {5:N0} + {6:N0} Tokens",
                                                                  "{0:HH:mm:ss} ({1}): {2:N1} tok/s output · {3:N0} tok/s prompt{4} · {5:N0} + {6:N0} tokens"),
@@ -3024,6 +3028,72 @@ namespace Qwen4Tray
             string mtpAvg = c.Mtp > 0 ? string.Format(cu, L.T(" · MTP-Treffer {0:N0} %", " · MTP acceptance {0:N0} %"), avgAcc * 100) : "";
             Set("avg", avgN == 0 ? "–" : string.Format(cu, L.T("{0:N1} tok/s Ausgabe{1} ({2} Anfragen)", "{0:N1} tok/s output{1} ({2} requests)"), avgDec, mtpAvg, avgN));
             Set("cmd", Settings.Quote(c.ServerExe) + " " + c.BuildArgs());
+        }
+
+        // Prompt time a number of tokens would have cost, at the server's average prefill rate ("" if unknown).
+        string PrefillTime(double tokens)
+        {
+            double tps = ctx.Metric("qwen4_prefill_tps_avg");
+            if (double.IsNaN(tps) || tps <= 0 || double.IsNaN(tokens) || tokens <= 0) return "";
+            return "≈ " + Ui.Dur(TimeSpan.FromSeconds(tokens / tps));
+        }
+
+        // KV-cache reuse: a follow-up request (continued conversation) only has to process the new part of the prompt
+        // if it extends the cached history token for token. The server realigns token splits that differ but mean the
+        // same text (since 2026-12-18); before, such requests read the whole history again.
+        string CacheText(double promptTotal)
+        {
+            var cu = Ui.Cul;
+            double reused = ctx.Metric("qwen4_prompt_tokens_reused_total");
+            if (ctx.Metrics == null) return "–";
+            if (double.IsNaN(reused)) return L.T("– (Server zu alt für diese Anzeige)", "– (server too old for this display)");
+            if (double.IsNaN(promptTotal) || promptTotal <= 0) return L.T("noch keine Anfragen", "no requests yet");
+            double fu = ctx.Metric("qwen4_followup_requests_total"), ok = ctx.Metric("qwen4_reuse_requests_total");
+            double miss = ctx.Metric("qwen4_reuse_miss_requests_total"), missTok = ctx.Metric("qwen4_reuse_miss_tokens_total");
+            double ra = ctx.Metric("qwen4_realigned_requests_total"), raTok = ctx.Metric("qwen4_realigned_tokens_total");
+            var sb = new StringBuilder();
+            string saved = PrefillTime(reused);
+            sb.Append(string.Format(cu, L.T("{0:N0} % der Prompt-Tokens kamen aus dem Cache ({1:N0} von {2:N0})",
+                                            "{0:N0} % of the prompt tokens came from the cache ({1:N0} of {2:N0})"),
+                100 * reused / promptTotal, reused, promptTotal));
+            if (saved != "") sb.Append(L.T(" · " + saved + " Prompt-Verarbeitung gespart", " · " + saved + " of prompt processing saved"));
+            if (fu > 0)
+            {
+                sb.Append(Environment.NewLine).Append(string.Format(cu, L.T("Folgeanfragen: {0:N0} von {1:N0} haben den Cache genutzt",
+                                                                            "Follow-up requests: {0:N0} of {1:N0} used the cache"), ok, fu));
+                if (miss > 0)
+                    sb.Append(string.Format(cu, L.T(" · {0:N0} mussten den Verlauf neu einlesen ({1:N0} Tokens{2}), weil er nicht mehr Token für Token zum Cache passte (Details: Server-Ausgabe, Zeilen „[reuse] miss“)",
+                                                    " · {0:N0} had to read the history again ({1:N0} tokens{2}) because it no longer matched the cache token for token (details: server output, lines \"[reuse] miss\")"),
+                        miss, missTok, PrefillTime(missTok) == "" ? "" : ", " + PrefillTime(missTok)));
+            }
+            if (ra > 0)
+                sb.Append(Environment.NewLine).Append(string.Format(cu, L.T(
+                    "Davon nur dank Token-Abgleich möglich: {0:N0} Anfragen ({1:N0} Tokens{2}). Gleicher Text, aber anders in Tokens zerlegt als vom Modell erzeugt – früher hätte der Server dann den ganzen Verlauf neu eingelesen.",
+                    "Only possible thanks to token realignment: {0:N0} requests ({1:N0} tokens{2}). Same text, but split into tokens differently than the model generated it – before, the server read the whole history again."),
+                    ra, raTok, PrefillTime(raTok) == "" ? "" : ", " + PrefillTime(raTok)));
+            return sb.ToString();
+        }
+
+        // Prompt-aware draft vocabulary: the MTP draft head knows the 48K most common tokens plus up to 1024 rarer tokens
+        // taken from the current prompt (identifiers, German words, ...). Each accepted extra draft is a token that the
+        // small vocabulary could not have proposed.
+        string DraftExtraText(double genTotal)
+        {
+            var cu = Ui.Cul;
+            if (ctx.Cfg.Mtp == 0) return L.T("– (MTP aus)", "– (MTP off)");
+            double xa = ctx.Metric("qwen4_draft_extra_accepted_total"), xp = ctx.Metric("qwen4_draft_extra_proposed_total");
+            if (ctx.Metrics == null) return "–";
+            if (double.IsNaN(xa)) return L.T("– (Server zu alt für diese Anzeige)", "– (server too old for this display)");
+            if (xp <= 0) return L.T("noch keine (greift bei Tokens außerhalb des 48K-Draft-Vokabulars, die im Prompt vorkommen)",
+                                    "none yet (applies to tokens outside the 48K draft vocabulary that occur in the prompt)");
+            double da = ctx.Metric("qwen4_draft_accepted_total");
+            string s = string.Format(cu, L.T("{0:N0} von {1:N0} Drafts angenommen, die das 48K-Vokabular nicht kennt (Bezeichner, deutsche Wörter, …)",
+                                             "{0:N0} of {1:N0} drafts accepted that the 48K vocabulary doesn't know (identifiers, non-English words, …)"), xa, xp);
+            if (!double.IsNaN(genTotal) && genTotal > 0)
+                s += string.Format(cu, L.T(" = {0:N1} % aller erzeugten Tokens", " = {0:N1} % of all generated tokens"), 100 * xa / genTotal);
+            if (!double.IsNaN(da) && da > 0)
+                s += string.Format(cu, L.T(" bzw. {0:N1} % der angenommenen Drafts", ", {0:N1} % of the accepted drafts"), 100 * xa / da);
+            return s;
         }
     }
 
