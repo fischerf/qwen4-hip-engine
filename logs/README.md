@@ -11,3 +11,4 @@ The raw output behind the numbers in the top-level README (local paths replaced 
 | `win-engine/bench-kprof-mtp{1,2}-20261210.log` | per-kernel GPU profile of decode / MTP verify steps (input for `bench/kprof_floor.py`) |
 | `win-engine/test_kernels.log`, `test_parity.log` | kernel tests against the CPU reference, MTP-vs-T=1 parity |
 | `llamacpp-sweeps/driver-31036-{warm,think}/`, `long_context-mtp1.log` | llama.cpp (ROCm, via Ollama's bundled `llama-server`) reference numbers |
+| `quality/` | Qwen4 (engine `164056f`) vs Muse Glimmer 1.5 30B (llama.cpp b13502 + DFlash), 2026-12-19: `report-2026-12-19.md` (table of all runs), per run `<model>-<suite>[_<effort>].jsonl` (raw API answers with wall time), `.scored.jsonl` (verdict per item), `.summary.json` (accuracy, tokens, time, speed); written by `bench/quality/` |

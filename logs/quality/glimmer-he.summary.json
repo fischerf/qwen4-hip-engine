@@ -1,0 +1,19 @@
+{
+ "suite": "he",
+ "file": "glimmer-he.jsonl",
+ "n": 164,
+ "correct": 154,
+ "accuracy": 0.9390243902439024,
+ "truncated": 0,
+ "errors": 0,
+ "completion_tokens_mean": 357.5792682926829,
+ "completion_tokens_median": 276.5,
+ "completion_tokens_total": 58643,
+ "reasoning_chars_mean": 505.8780487804878,
+ "wall_total_s": 724.645,
+ "wall_mean_s": 4.418567073170732,
+ "wall_median_s": 3.4450000000000003,
+ "decode_tps": 87.4865084064676,
+ "prefill_tps": 560.5960874648869,
+ "draft_acceptance_mean": 0.7970521272368656
+}

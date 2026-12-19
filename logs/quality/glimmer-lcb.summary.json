@@ -1,0 +1,24 @@
+{
+ "suite": "lcb",
+ "file": "glimmer-lcb.jsonl",
+ "n": 24,
+ "correct": 20,
+ "accuracy": 0.8333333333333334,
+ "truncated": 3,
+ "errors": 0,
+ "completion_tokens_mean": 7702,
+ "completion_tokens_median": 3259.0,
+ "completion_tokens_total": 184848,
+ "reasoning_chars_mean": 26742.375,
+ "wall_total_s": 2735.668,
+ "wall_mean_s": 113.98616666666666,
+ "wall_median_s": 45.912499999999994,
+ "decode_tps": 68.00446455078352,
+ "prefill_tps": 757.4499091419354,
+ "draft_acceptance_mean": 0.6498133094292701,
+ "by_difficulty": {
+  "easy": "8/8",
+  "medium": "7/8",
+  "hard": "5/8"
+ }
+}

@@ -1,0 +1,24 @@
+{
+ "suite": "lcb",
+ "file": "qwen4-lcb_xhigh.jsonl",
+ "n": 24,
+ "correct": 16,
+ "accuracy": 0.6666666666666666,
+ "truncated": 6,
+ "errors": 0,
+ "completion_tokens_mean": 8744.291666666666,
+ "completion_tokens_median": 4670.5,
+ "completion_tokens_total": 209863,
+ "reasoning_chars_mean": 25707.375,
+ "wall_total_s": 1276.144,
+ "wall_mean_s": 53.172666666666665,
+ "wall_median_s": 28.2095,
+ "decode_tps": 165.46582009848552,
+ "prefill_tps": 1762.679002438025,
+ "draft_acceptance_mean": 0.8238086706514537,
+ "by_difficulty": {
+  "easy": "8/8",
+  "medium": "4/8",
+  "hard": "4/8"
+ }
+}

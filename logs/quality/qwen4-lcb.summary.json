@@ -1,0 +1,24 @@
+{
+ "suite": "lcb",
+ "file": "qwen4-lcb.jsonl",
+ "n": 24,
+ "correct": 15,
+ "accuracy": 0.625,
+ "truncated": 7,
+ "errors": 0,
+ "completion_tokens_mean": 9075.333333333334,
+ "completion_tokens_median": 3199.5,
+ "completion_tokens_total": 217808,
+ "reasoning_chars_mean": 26774.875,
+ "wall_total_s": 1319.262,
+ "wall_mean_s": 54.96925,
+ "wall_median_s": 18.4595,
+ "decode_tps": 166.137920816621,
+ "prefill_tps": 1752.6109519396837,
+ "draft_acceptance_mean": 0.8261529974236289,
+ "by_difficulty": {
+  "easy": "8/8",
+  "medium": "4/8",
+  "hard": "3/8"
+ }
+}

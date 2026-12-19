@@ -1,0 +1,164 @@
+{"id": "HumanEval/0", "ok": true, "why": "", "finish": "stop", "completion_tokens": 172, "wall": 0.946}
+{"id": "HumanEval/1", "ok": true, "why": "", "finish": "stop", "completion_tokens": 215, "wall": 1.127}
+{"id": "HumanEval/2", "ok": true, "why": "", "finish": "stop", "completion_tokens": 97, "wall": 0.563}
+{"id": "HumanEval/3", "ok": true, "why": "", "finish": "stop", "completion_tokens": 156, "wall": 0.84}
+{"id": "HumanEval/4", "ok": true, "why": "", "finish": "stop", "completion_tokens": 150, "wall": 0.811}
+{"id": "HumanEval/5", "ok": true, "why": "", "finish": "stop", "completion_tokens": 143, "wall": 0.785}
+{"id": "HumanEval/6", "ok": true, "why": "", "finish": "stop", "completion_tokens": 201, "wall": 1.062}
+{"id": "HumanEval/7", "ok": true, "why": "", "finish": "stop", "completion_tokens": 111, "wall": 0.629}
+{"id": "HumanEval/8", "ok": true, "why": "", "finish": "stop", "completion_tokens": 149, "wall": 0.83}
+{"id": "HumanEval/9", "ok": true, "why": "", "finish": "stop", "completion_tokens": 151, "wall": 0.808}
+{"id": "HumanEval/10", "ok": true, "why": "", "finish": "stop", "completion_tokens": 352, "wall": 1.88}
+{"id": "HumanEval/11", "ok": true, "why": "", "finish": "stop", "completion_tokens": 107, "wall": 0.595}
+{"id": "HumanEval/12", "ok": true, "why": "", "finish": "stop", "completion_tokens": 155, "wall": 0.832}
+{"id": "HumanEval/13", "ok": true, "why": "", "finish": "stop", "completion_tokens": 94, "wall": 0.522}
+{"id": "HumanEval/14", "ok": true, "why": "", "finish": "stop", "completion_tokens": 79, "wall": 0.452}
+{"id": "HumanEval/15", "ok": true, "why": "", "finish": "stop", "completion_tokens": 91, "wall": 0.511}
+{"id": "HumanEval/16", "ok": true, "why": "", "finish": "stop", "completion_tokens": 80, "wall": 0.466}
+{"id": "HumanEval/17", "ok": true, "why": "", "finish": "stop", "completion_tokens": 222, "wall": 1.194}
+{"id": "HumanEval/18", "ok": true, "why": "", "finish": "stop", "completion_tokens": 149, "wall": 0.789}
+{"id": "HumanEval/19", "ok": true, "why": "", "finish": "stop", "completion_tokens": 173, "wall": 0.921}
+{"id": "HumanEval/20", "ok": true, "why": "", "finish": "stop", "completion_tokens": 267, "wall": 1.405}
+{"id": "HumanEval/21", "ok": true, "why": "", "finish": "stop", "completion_tokens": 166, "wall": 0.908}
+{"id": "HumanEval/22", "ok": true, "why": "", "finish": "stop", "completion_tokens": 112, "wall": 0.626}
+{"id": "HumanEval/23", "ok": true, "why": "", "finish": "stop", "completion_tokens": 52, "wall": 0.319}
+{"id": "HumanEval/24", "ok": true, "why": "", "finish": "stop", "completion_tokens": 85, "wall": 0.485}
+{"id": "HumanEval/25", "ok": true, "why": "", "finish": "stop", "completion_tokens": 201, "wall": 1.044}
+{"id": "HumanEval/26", "ok": true, "why": "", "finish": "stop", "completion_tokens": 117, "wall": 0.654}
+{"id": "HumanEval/27", "ok": true, "why": "", "finish": "stop", "completion_tokens": 103, "wall": 0.528}
+{"id": "HumanEval/28", "ok": true, "why": "", "finish": "stop", "completion_tokens": 69, "wall": 0.389}
+{"id": "HumanEval/29", "ok": true, "why": "", "finish": "stop", "completion_tokens": 106, "wall": 0.557}
+{"id": "HumanEval/30", "ok": true, "why": "", "finish": "stop", "completion_tokens": 138, "wall": 0.721}
+{"id": "HumanEval/31", "ok": true, "why": "", "finish": "stop", "completion_tokens": 164, "wall": 0.829}
+{"id": "HumanEval/32", "ok": false, "why": "input 107: wrong output", "finish": "stop", "completion_tokens": 374, "wall": 2.974}
+{"id": "HumanEval/33", "ok": true, "why": "", "finish": "stop", "completion_tokens": 225, "wall": 1.131}
+{"id": "HumanEval/34", "ok": true, "why": "", "finish": "stop", "completion_tokens": 86, "wall": 0.467}
+{"id": "HumanEval/35", "ok": true, "why": "", "finish": "stop", "completion_tokens": 96, "wall": 0.526}
+{"id": "HumanEval/36", "ok": true, "why": "", "finish": "stop", "completion_tokens": 138, "wall": 0.695}
+{"id": "HumanEval/37", "ok": true, "why": "", "finish": "stop", "completion_tokens": 188, "wall": 0.95}
+{"id": "HumanEval/38", "ok": true, "why": "", "finish": "stop", "completion_tokens": 143, "wall": 0.788}
+{"id": "HumanEval/39", "ok": true, "why": "", "finish": "stop", "completion_tokens": 267, "wall": 1.279}
+{"id": "HumanEval/40", "ok": true, "why": "", "finish": "stop", "completion_tokens": 202, "wall": 1.015}
+{"id": "HumanEval/41", "ok": true, "why": "", "finish": "stop", "completion_tokens": 220, "wall": 1.116}
+{"id": "HumanEval/42", "ok": true, "why": "", "finish": "stop", "completion_tokens": 131, "wall": 0.684}
+{"id": "HumanEval/43", "ok": true, "why": "", "finish": "stop", "completion_tokens": 210, "wall": 1.059}
+{"id": "HumanEval/44", "ok": true, "why": "", "finish": "stop", "completion_tokens": 153, "wall": 0.771}
+{"id": "HumanEval/45", "ok": true, "why": "", "finish": "stop", "completion_tokens": 59, "wall": 0.339}
+{"id": "HumanEval/46", "ok": true, "why": "", "finish": "stop", "completion_tokens": 292, "wall": 1.419}
+{"id": "HumanEval/47", "ok": true, "why": "", "finish": "stop", "completion_tokens": 149, "wall": 0.744}
+{"id": "HumanEval/48", "ok": true, "why": "", "finish": "stop", "completion_tokens": 86, "wall": 0.478}
+{"id": "HumanEval/49", "ok": true, "why": "", "finish": "stop", "completion_tokens": 133, "wall": 0.696}
+{"id": "HumanEval/50", "ok": true, "why": "", "finish": "stop", "completion_tokens": 132, "wall": 0.69}
+{"id": "HumanEval/51", "ok": true, "why": "", "finish": "stop", "completion_tokens": 157, "wall": 0.843}
+{"id": "HumanEval/52", "ok": true, "why": "", "finish": "stop", "completion_tokens": 99, "wall": 0.541}
+{"id": "HumanEval/53", "ok": true, "why": "", "finish": "stop", "completion_tokens": 62, "wall": 0.356}
+{"id": "HumanEval/54", "ok": true, "why": "", "finish": "stop", "completion_tokens": 160, "wall": 0.832}
+{"id": "HumanEval/55", "ok": false, "why": "input 0: wrong output", "finish": "stop", "completion_tokens": 125, "wall": 0.639}
+{"id": "HumanEval/56", "ok": true, "why": "", "finish": "stop", "completion_tokens": 153, "wall": 0.782}
+{"id": "HumanEval/57", "ok": true, "why": "", "finish": "stop", "completion_tokens": 146, "wall": 0.755}
+{"id": "HumanEval/58", "ok": true, "why": "", "finish": "stop", "completion_tokens": 141, "wall": 0.74}
+{"id": "HumanEval/59", "ok": true, "why": "", "finish": "stop", "completion_tokens": 158, "wall": 0.8}
+{"id": "HumanEval/60", "ok": true, "why": "", "finish": "stop", "completion_tokens": 124, "wall": 0.655}
+{"id": "HumanEval/61", "ok": true, "why": "", "finish": "stop", "completion_tokens": 152, "wall": 0.777}
+{"id": "HumanEval/62", "ok": true, "why": "", "finish": "stop", "completion_tokens": 135, "wall": 0.709}
+{"id": "HumanEval/63", "ok": true, "why": "", "finish": "stop", "completion_tokens": 246, "wall": 1.231}
+{"id": "HumanEval/64", "ok": true, "why": "", "finish": "stop", "completion_tokens": 202, "wall": 1.007}
+{"id": "HumanEval/65", "ok": true, "why": "", "finish": "stop", "completion_tokens": 246, "wall": 2.254}
+{"id": "HumanEval/66", "ok": true, "why": "", "finish": "stop", "completion_tokens": 139, "wall": 0.755}
+{"id": "HumanEval/67", "ok": true, "why": "", "finish": "stop", "completion_tokens": 260, "wall": 1.385}
+{"id": "HumanEval/68", "ok": true, "why": "", "finish": "stop", "completion_tokens": 387, "wall": 2.072}
+{"id": "HumanEval/69", "ok": true, "why": "", "finish": "stop", "completion_tokens": 475, "wall": 2.554}
+{"id": "HumanEval/70", "ok": true, "why": "", "finish": "stop", "completion_tokens": 224, "wall": 1.127}
+{"id": "HumanEval/71", "ok": true, "why": "", "finish": "stop", "completion_tokens": 236, "wall": 1.246}
+{"id": "HumanEval/72", "ok": true, "why": "", "finish": "stop", "completion_tokens": 254, "wall": 1.349}
+{"id": "HumanEval/73", "ok": true, "why": "", "finish": "stop", "completion_tokens": 296, "wall": 1.578}
+{"id": "HumanEval/74", "ok": true, "why": "", "finish": "stop", "completion_tokens": 254, "wall": 1.295}
+{"id": "HumanEval/75", "ok": true, "why": "", "finish": "stop", "completion_tokens": 170, "wall": 0.876}
+{"id": "HumanEval/76", "ok": false, "why": "input 433: wrong output", "finish": "stop", "completion_tokens": 190, "wall": 0.971}
+{"id": "HumanEval/77", "ok": true, "why": "", "finish": "stop", "completion_tokens": 165, "wall": 0.84}
+{"id": "HumanEval/78", "ok": true, "why": "", "finish": "stop", "completion_tokens": 365, "wall": 1.863}
+{"id": "HumanEval/79", "ok": true, "why": "", "finish": "stop", "completion_tokens": 169, "wall": 0.884}
+{"id": "HumanEval/80", "ok": true, "why": "", "finish": "stop", "completion_tokens": 193, "wall": 0.965}
+{"id": "HumanEval/81", "ok": true, "why": "", "finish": "stop", "completion_tokens": 523, "wall": 2.553}
+{"id": "HumanEval/82", "ok": true, "why": "", "finish": "stop", "completion_tokens": 139, "wall": 0.712}
+{"id": "HumanEval/83", "ok": true, "why": "", "finish": "stop", "completion_tokens": 429, "wall": 2.142}
+{"id": "HumanEval/84", "ok": true, "why": "", "finish": "stop", "completion_tokens": 179, "wall": 0.92}
+{"id": "HumanEval/85", "ok": true, "why": "", "finish": "stop", "completion_tokens": 86, "wall": 0.453}
+{"id": "HumanEval/86", "ok": true, "why": "", "finish": "stop", "completion_tokens": 158, "wall": 0.824}
+{"id": "HumanEval/87", "ok": true, "why": "", "finish": "stop", "completion_tokens": 333, "wall": 1.65}
+{"id": "HumanEval/88", "ok": true, "why": "", "finish": "stop", "completion_tokens": 271, "wall": 1.361}
+{"id": "HumanEval/89", "ok": true, "why": "", "finish": "stop", "completion_tokens": 353, "wall": 1.732}
+{"id": "HumanEval/90", "ok": true, "why": "", "finish": "stop", "completion_tokens": 152, "wall": 0.781}
+{"id": "HumanEval/91", "ok": false, "why": "input 1: wrong output", "finish": "stop", "completion_tokens": 147, "wall": 0.769}
+{"id": "HumanEval/92", "ok": true, "why": "", "finish": "stop", "completion_tokens": 183, "wall": 0.912}
+{"id": "HumanEval/93", "ok": true, "why": "", "finish": "stop", "completion_tokens": 426, "wall": 2.037}
+{"id": "HumanEval/94", "ok": true, "why": "", "finish": "stop", "completion_tokens": 474, "wall": 2.341}
+{"id": "HumanEval/95", "ok": true, "why": "", "finish": "stop", "completion_tokens": 252, "wall": 1.263}
+{"id": "HumanEval/96", "ok": true, "why": "", "finish": "stop", "completion_tokens": 269, "wall": 1.327}
+{"id": "HumanEval/97", "ok": false, "why": "input 0: wrong output", "finish": "stop", "completion_tokens": 347, "wall": 1.656}
+{"id": "HumanEval/98", "ok": true, "why": "", "finish": "stop", "completion_tokens": 126, "wall": 0.658}
+{"id": "HumanEval/99", "ok": true, "why": "", "finish": "stop", "completion_tokens": 299, "wall": 1.498}
+{"id": "HumanEval/100", "ok": true, "why": "", "finish": "stop", "completion_tokens": 158, "wall": 0.811}
+{"id": "HumanEval/101", "ok": false, "why": "input 0: wrong output", "finish": "stop", "completion_tokens": 138, "wall": 0.718}
+{"id": "HumanEval/102", "ok": true, "why": "", "finish": "stop", "completion_tokens": 173, "wall": 0.863}
+{"id": "HumanEval/103", "ok": true, "why": "", "finish": "stop", "completion_tokens": 206, "wall": 1.068}
+{"id": "HumanEval/104", "ok": true, "why": "", "finish": "stop", "completion_tokens": 148, "wall": 0.776}
+{"id": "HumanEval/105", "ok": true, "why": "", "finish": "stop", "completion_tokens": 385, "wall": 1.931}
+{"id": "HumanEval/106", "ok": true, "why": "", "finish": "stop", "completion_tokens": 1174, "wall": 6.274}
+{"id": "HumanEval/107", "ok": true, "why": "", "finish": "stop", "completion_tokens": 325, "wall": 1.643}
+{"id": "HumanEval/108", "ok": true, "why": "", "finish": "stop", "completion_tokens": 352, "wall": 1.787}
+{"id": "HumanEval/109", "ok": true, "why": "", "finish": "stop", "completion_tokens": 395, "wall": 2.035}
+{"id": "HumanEval/110", "ok": true, "why": "", "finish": "stop", "completion_tokens": 532, "wall": 2.672}
+{"id": "HumanEval/111", "ok": true, "why": "", "finish": "stop", "completion_tokens": 271, "wall": 1.345}
+{"id": "HumanEval/112", "ok": true, "why": "", "finish": "stop", "completion_tokens": 198, "wall": 1.035}
+{"id": "HumanEval/113", "ok": true, "why": "", "finish": "stop", "completion_tokens": 265, "wall": 1.335}
+{"id": "HumanEval/114", "ok": true, "why": "", "finish": "stop", "completion_tokens": 160, "wall": 0.84}
+{"id": "HumanEval/115", "ok": true, "why": "", "finish": "stop", "completion_tokens": 58, "wall": 0.498}
+{"id": "HumanEval/116", "ok": true, "why": "", "finish": "stop", "completion_tokens": 197, "wall": 1.038}
+{"id": "HumanEval/117", "ok": true, "why": "", "finish": "stop", "completion_tokens": 271, "wall": 1.469}
+{"id": "HumanEval/118", "ok": false, "why": "input 4: wrong output", "finish": "stop", "completion_tokens": 571, "wall": 2.936}
+{"id": "HumanEval/119", "ok": true, "why": "", "finish": "stop", "completion_tokens": 272, "wall": 1.374}
+{"id": "HumanEval/120", "ok": false, "why": "input 0: wrong output", "finish": "stop", "completion_tokens": 258, "wall": 1.343}
+{"id": "HumanEval/121", "ok": true, "why": "", "finish": "stop", "completion_tokens": 134, "wall": 0.78}
+{"id": "HumanEval/122", "ok": true, "why": "", "finish": "stop", "completion_tokens": 328, "wall": 1.681}
+{"id": "HumanEval/123", "ok": true, "why": "", "finish": "stop", "completion_tokens": 318, "wall": 1.708}
+{"id": "HumanEval/124", "ok": false, "why": "input 25: wrong output", "finish": "stop", "completion_tokens": 537, "wall": 2.607}
+{"id": "HumanEval/125", "ok": true, "why": "", "finish": "stop", "completion_tokens": 224, "wall": 1.117}
+{"id": "HumanEval/126", "ok": true, "why": "", "finish": "stop", "completion_tokens": 339, "wall": 1.786}
+{"id": "HumanEval/127", "ok": false, "why": "input 1: wrong output", "finish": "stop", "completion_tokens": 413, "wall": 2.065}
+{"id": "HumanEval/128", "ok": true, "why": "", "finish": "stop", "completion_tokens": 214, "wall": 1.137}
+{"id": "HumanEval/129", "ok": true, "why": "", "finish": "stop", "completion_tokens": 515, "wall": 2.825}
+{"id": "HumanEval/130", "ok": false, "why": "input 0: IndexError", "finish": "stop", "completion_tokens": 656, "wall": 3.535}
+{"id": "HumanEval/131", "ok": true, "why": "", "finish": "stop", "completion_tokens": 136, "wall": 0.825}
+{"id": "HumanEval/132", "ok": false, "why": "input 1: wrong output", "finish": "stop", "completion_tokens": 480, "wall": 2.672}
+{"id": "HumanEval/133", "ok": true, "why": "", "finish": "stop", "completion_tokens": 184, "wall": 1.012}
+{"id": "HumanEval/134", "ok": false, "why": "input 7: wrong output", "finish": "stop", "completion_tokens": 498, "wall": 2.693}
+{"id": "HumanEval/135", "ok": true, "why": "", "finish": "stop", "completion_tokens": 257, "wall": 1.472}
+{"id": "HumanEval/136", "ok": true, "why": "", "finish": "stop", "completion_tokens": 212, "wall": 1.204}
+{"id": "HumanEval/137", "ok": true, "why": "", "finish": "stop", "completion_tokens": 214, "wall": 1.205}
+{"id": "HumanEval/138", "ok": true, "why": "", "finish": "stop", "completion_tokens": 200, "wall": 1.086}
+{"id": "HumanEval/139", "ok": true, "why": "", "finish": "stop", "completion_tokens": 274, "wall": 1.505}
+{"id": "HumanEval/140", "ok": true, "why": "", "finish": "stop", "completion_tokens": 234, "wall": 1.272}
+{"id": "HumanEval/141", "ok": true, "why": "", "finish": "stop", "completion_tokens": 397, "wall": 2.1}
+{"id": "HumanEval/142", "ok": true, "why": "", "finish": "stop", "completion_tokens": 240, "wall": 1.393}
+{"id": "HumanEval/143", "ok": true, "why": "", "finish": "stop", "completion_tokens": 250, "wall": 1.385}
+{"id": "HumanEval/144", "ok": true, "why": "", "finish": "stop", "completion_tokens": 265, "wall": 1.587}
+{"id": "HumanEval/145", "ok": false, "why": "input 0: wrong output", "finish": "stop", "completion_tokens": 258, "wall": 1.532}
+{"id": "HumanEval/146", "ok": true, "why": "", "finish": "stop", "completion_tokens": 415, "wall": 2.217}
+{"id": "HumanEval/147", "ok": false, "why": "input 4: wrong output", "finish": "stop", "completion_tokens": 587, "wall": 3.21}
+{"id": "HumanEval/148", "ok": true, "why": "", "finish": "stop", "completion_tokens": 331, "wall": 1.874}
+{"id": "HumanEval/149", "ok": true, "why": "", "finish": "stop", "completion_tokens": 258, "wall": 1.461}
+{"id": "HumanEval/150", "ok": true, "why": "", "finish": "stop", "completion_tokens": 143, "wall": 0.808}
+{"id": "HumanEval/151", "ok": true, "why": "", "finish": "stop", "completion_tokens": 351, "wall": 1.936}
+{"id": "HumanEval/152", "ok": true, "why": "", "finish": "stop", "completion_tokens": 256, "wall": 1.505}
+{"id": "HumanEval/153", "ok": true, "why": "", "finish": "stop", "completion_tokens": 372, "wall": 2.021}
+{"id": "HumanEval/154", "ok": false, "why": "input 64: wrong output", "finish": "stop", "completion_tokens": 171, "wall": 1.233}
+{"id": "HumanEval/155", "ok": true, "why": "", "finish": "stop", "completion_tokens": 132, "wall": 0.783}
+{"id": "HumanEval/156", "ok": true, "why": "", "finish": "stop", "completion_tokens": 285, "wall": 1.593}
+{"id": "HumanEval/157", "ok": true, "why": "", "finish": "stop", "completion_tokens": 145, "wall": 0.973}
+{"id": "HumanEval/158", "ok": true, "why": "", "finish": "stop", "completion_tokens": 142, "wall": 0.821}
+{"id": "HumanEval/159", "ok": true, "why": "", "finish": "stop", "completion_tokens": 350, "wall": 1.956}
+{"id": "HumanEval/160", "ok": true, "why": "", "finish": "stop", "completion_tokens": 258, "wall": 1.495}
+{"id": "HumanEval/161", "ok": true, "why": "", "finish": "stop", "completion_tokens": 204, "wall": 1.146}
+{"id": "HumanEval/162", "ok": true, "why": "", "finish": "stop", "completion_tokens": 114, "wall": 0.667}
+{"id": "HumanEval/163", "ok": true, "why": "", "finish": "stop", "completion_tokens": 348, "wall": 1.919}

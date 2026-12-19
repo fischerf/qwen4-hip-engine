@@ -214,17 +214,17 @@ the app asks whether to restart the server.
 | Setting | |
 |---|---|
 | Backend | Qwen4 Engine (this engine) or llama.cpp (see below); also in the tray menu "Backend" |
-| Server program | path ("…" button to browse) |
+| Server program | path ("…" button to browse); each backend has its own program, model folder, model ID and extra arguments |
 | Model folder | folder with the GGUF model ("…" button); part 1 is found automatically, a GGUF file path also works |
-| GPU | "Automatic" = supported (`gfx1100`) AMD GPU with the most memory, or a fixed HIP device (list with name, memory, architecture); the server is started with `HIP_VISIBLE_DEVICES` |
+| GPU | "Automatic" = supported (`gfx1100`) AMD GPU with the most memory, or a fixed HIP device (list with name, memory, architecture); the server is started with `HIP_VISIBLE_DEVICES`. llama.cpp: any GPU; with the Vulkan build the tray passes `--device VulkanN` for the chosen GPU |
 | Address / port | `127.0.0.1:8085` (`0.0.0.0` = reachable from the network, **without authentication!**) |
 | Model ID | name in the API (default `qwen4-35b-a3b`) |
-| Context length | 131072 (128K, default); up to 262144 – more context = more VRAM |
+| Context length | 131072 (128K, default); up to 262144 (llama.cpp: up to 1048576) – more context = more VRAM |
 | MTP | 0 = off, 1 = recommended, 2/3 = more draft tokens |
 | KV cache, draft vocabulary, VRAM margin | `q4_0` / 49152 / 1024 MiB |
 | Reasoning | thinking on by default; keep reasoning of earlier turns (better KV reuse) |
 | Default sampling | only used when the client sends none (empty = server default) |
-| Extra arguments | further server arguments (`qwen4_hip_server.exe --help`) |
+| Extra arguments | further server arguments (`qwen4_hip_server.exe --help` / `llama-server.exe --help`, e.g. a draft model) |
 | Tray & display | load server on startup, start with Windows, mini widget + opacity, language (automatic/German/English), theme (automatic/dark/light), unload an Ollama model before starting |
 
 All values are stored in `run\settings.ini` (edit by hand only while the tray is closed).
@@ -269,6 +269,28 @@ devices: (none)"): extract `rocm_sdk_libraries` and `rocm_sdk_device_<gfx>` of t
 from AMD's ROCm package index) so that `llama.cpp\rocm\bin\` holds `hipblas.dll`, `rocblas.dll`, … and
 `llama.cpp\rocm\.kpack\` the kernel pack. The tray puts `rocm\bin` on the server's `PATH` and sets
 `HIP_VISIBLE_DEVICES` as for the engine.
+
+### Qwen4 (this engine) vs Muse Glimmer 1.5 30B (llama.cpp)
+
+Measured on the desktop RX 7900 XTX, 128K context, KV cache q8_0, one run each with the sampling of the model cards
+(Glimmer always thinks; "low" is its smallest effort). Qwen4: engine `164056f`, MTP 1. Glimmer: unsloth `UD-Q4_K_XL`
++ DFlash drafter (`-md … --spec-type draft-dflash2`), llama.cpp b13502. Scripts: [`bench/quality/`](#quality-benchmarks),
+raw results: `logs/quality/`.
+
+| Suite (items, scoring) | Qwen4 | Glimmer 1.5 30B |
+|---|---|---|
+| HumanEval+ (164, base + plus tests) | thinking off **90.2 %**, low 87.8 %; ~1–2 s/task | low **93.9 %**; 4.4 s/task |
+| MMLU-Pro (140 = 10 × 14 categories) | thinking off 82.9 %, low **86.4 %**; ~3 s/question | low **85.7 %**; 5.2 s/question |
+| LiveCodeBench v6 (24 = 8 easy/8 medium/8 hard, hidden tests) | high 62.5 %, xhigh **66.7 %** (8/4/4); ~53 s/task | xhigh **83.3 %** (8/7/5); ~114 s/task (median 46 s) |
+| Output speed, code / prose (tok/s) | **~200 / ~175** | 79–88 / ~61 with DFlash (Vulkan), ~40 without |
+| Prompt processing at ~100K tokens | **~1,550 tok/s** | ~770 (ROCm) / ~520 (Vulkan) tok/s |
+| VRAM | ~21 GB | ~18 GB incl. drafter |
+
+Small samples (95 % intervals: LiveCodeBench 47–82 % vs 64–93 %), so read the table as a tendency. Qwen4 hit the
+24,576-token limit on 6 of the 24 LiveCodeBench tasks, Glimmer on 3. In short: Qwen4 is the fast everyday and agent
+model (2.5–3× faster output, 2× faster prompt processing, KV reuse); Glimmer is the stronger model for hard
+algorithmic code and worth the wait there; on knowledge questions both are equal.
+
 ## API
 
 - Base URL: `http://127.0.0.1:8085/v1`, model id `qwen4-35b-a3b`, any/empty API key.
@@ -324,8 +346,9 @@ This section only concerns the source repository, not the zip package.
 | `engine-hip/windows/sandbox/` | engine build in Windows Sandbox for hosts without the build tools (`build-engine-sandbox.ps1`) |
 | `engine-hip/microbench/` | HIP microbenchmarks (launch/sync latency, small H2D copies, kernel timing) |
 | `bench/` | benchmarks and helper scripts (see below) |
-| `logs/` | selected measurement logs behind the numbers above |
+| `logs/` | selected measurement logs behind the numbers above (incl. `logs/quality/`, see `logs/README.md`) |
 | `run/`, `dist/`, `models/` | tray runtime files, built packages, optional model folder (not in git) |
+| `llama.cpp/` | unpacked llama.cpp release (Vulkan build) that `package-dist.ps1` puts into the package (not in git) |
 
 Clone with the engine: `git clone --recurse-submodules https://github.com/fischerf/qwen4-hip-engine.git` (or `git submodule update --init` afterwards).
 
@@ -400,3 +423,32 @@ Kernel profile of a decode step: `QWEN4_KPROF=1` + `qwen4_hip_bench --kprof N --
 Prompt-cache reuse in real use: `python -I bench\reuse_stats.py [server.log]` (default: the tray log in
 `dist\qwen4-engine\run\`) sums the `[req]` lines – prefill time per mode and how much of it a rewindable cache
 could have saved. `bench\reuse_log_check.py <port>` exercises the cold / reuse / full paths against a test server.
+
+Without Python on the host: `bench\bench_server.ps1 <port> <label> <runs> greedy|think` and
+`bench\long_context.ps1 <port> <label> 8000,32000,60000` are PowerShell ports; both take `-Effort low|…|xhigh` for
+models with a `reasoning_effort` template (Glimmer) and show llama.cpp's draft acceptance.
+
+### Quality benchmarks
+
+`bench/quality/` compares models on HumanEval+ (164 tasks), MMLU-Pro (10 per category) and LiveCodeBench v6
+(8 easy/8 medium/8 hard), through the OpenAI API of any server (engine or llama-server). Generated code runs in a
+sandbox: `sandbox.sh` uses `unshare` (no network), unmounts the Windows drives and drops to user `nobody` – so scoring
+runs as root inside a Linux/WSL VM, never on the Windows host.
+
+```bash
+# In the VM (Python 3; pyarrow only if MMLU-Pro is converted from parquet): datasets + request files
+python3 bench/quality/prep.py <datadir> <requestdir>     # <requestdir>/<model>-<suite>.jsonl
+```
+```powershell
+# On the host, against the running server (resumable; one line per answer with wall time and raw response)
+powershell -ExecutionPolicy Bypass -File bench\quality\run_requests.ps1 -Port 8086 -Requests <requestdir>\qwen4-he.jsonl -Out <resultdir>\qwen4-he.jsonl
+```
+```bash
+# In the VM as root: score (code in the sandbox) and summarise all runs as a markdown table
+python3 -I bench/quality/score.py <datadir> he <resultdir>/qwen4-he.jsonl <resultdir>/qwen4-he.summary.json
+python3 -I bench/quality/report.py <resultdir>
+```
+
+`prep.py` writes the sampling of the model cards into the requests (Qwen4 thinking on/off, Glimmer `reasoning_effort`);
+edit `body()` for other models. If the Hugging Face datasets server rate-limits the MMLU-Pro download, convert the
+test split's parquet to `<datadir>/mmlu_pro_test.jsonl` (one row per line) – `prep.py` uses that file if present.

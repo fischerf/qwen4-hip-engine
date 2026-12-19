@@ -1,0 +1,19 @@
+{
+ "suite": "he",
+ "file": "qwen4-he_low.jsonl",
+ "n": 164,
+ "correct": 144,
+ "accuracy": 0.8780487804878049,
+ "truncated": 1,
+ "errors": 0,
+ "completion_tokens_mean": 350.3292682926829,
+ "completion_tokens_median": 253.5,
+ "completion_tokens_total": 57454,
+ "reasoning_chars_mean": 414.8048780487805,
+ "wall_total_s": 315.672,
+ "wall_mean_s": 1.9248292682926829,
+ "wall_median_s": 1.3780000000000001,
+ "decode_tps": 196.0941002076901,
+ "prefill_tps": 1556.439031681115,
+ "draft_acceptance_mean": 0.9271745817246995
+}
