@@ -16,3 +16,4 @@ __pycache__/
 /run/
 /dist/
 /models/
+/llama.cpp/

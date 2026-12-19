@@ -34,4 +34,11 @@ Microsoft Visual C++ Runtime (msvcp140.dll, vcruntime140.dll, vcruntime140_1.dll
   Copyright (c) Microsoft Corporation. Redistributed app-locally as permitted for the Visual C++ Redistributable
   files of Visual Studio 2019.
 
-The HIP runtime (amdhip64_7.dll) is NOT included; it is part of the AMD graphics driver.
+The HIP runtime (amdhip64_7.dll) is NOT included for qwen4_hip_server.exe; it is part of the AMD graphics driver.
+
+llama.cpp\ (optional backend of the tray, only in packages built with it)
+  An unchanged binary release of llama.cpp (https://github.com/ggml-org/llama.cpp, win-vulkan build).
+  llama.cpp / ggml: Copyright (c) 2023-2026 The ggml authors, MIT License (full text: llama.cpp\LICENSE-llama.cpp),
+  including the third-party components compiled into the release under their own open-source licenses, and the
+  LLVM OpenMP runtime (libomp.dll, Apache License 2.0 with LLVM Exceptions, llama.cpp\LICENSE-LLVM-OpenMP).
+  The Vulkan runtime (vulkan-1.dll) is NOT included; it is part of the graphics driver.

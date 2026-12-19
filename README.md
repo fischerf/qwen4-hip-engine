@@ -131,7 +131,7 @@ Follow-up requests of an agent whose prompt continues the previous conversation 
 | Server RAM | 11.4 GB (working set) |
 | Server CPU when idle | ~0 % |
 | Tray app | 76 MB RAM, ~0 % CPU; no measurable effect on speed |
-| Package size | ~1.1 MB (server 2.7 MB, tray 0.1 MB, without the model) |
+| Package size | ~1.1 MB without llama.cpp (server 2.7 MB, tray 0.1 MB, without the model); with llama.cpp (Vulkan) ~30 MB |
 
 ---
 
@@ -147,6 +147,7 @@ Follow-up requests of an agent whose prompt continues the previous conversation 
 | `msvcp140.dll`, `vcruntime140.dll`, `vcruntime140_1.dll` | Microsoft Visual C++ runtime (app-local) |
 | `VERSION.txt` | build information (commits, SHA256) |
 | `THIRD-PARTY-NOTICES.txt` | licence notices |
+| `llama.cpp\` | llama.cpp release (Vulkan build) for other GGUF models, see [Other models with llama.cpp](#other-models-with-llamacpp) |
 
 ## First start
 
@@ -212,6 +213,7 @@ the app asks whether to restart the server.
 
 | Setting | |
 |---|---|
+| Backend | Qwen4 Engine (this engine) or llama.cpp (see below); also in the tray menu "Backend" |
 | Server program | path ("…" button to browse) |
 | Model folder | folder with the GGUF model ("…" button); part 1 is found automatically, a GGUF file path also works |
 | GPU | "Automatic" = supported (`gfx1100`) AMD GPU with the most memory, or a fixed HIP device (list with name, memory, architecture); the server is started with `HIP_VISIBLE_DEVICES` |
@@ -227,6 +229,46 @@ the app asks whether to restart the server.
 
 All values are stored in `run\settings.ini` (edit by hand only while the tray is closed).
 
+### Other models with llama.cpp
+
+The engine runs only Qwen4-35B-A3B `UD-IQ4_XS`. For other GGUF models (e.g. new releases the engine doesn't know)
+the tray can start `llama-server` from llama.cpp instead, with the same port, API URL, dashboard and mini widget:
+
+1. The package already contains llama.cpp (Vulkan build, ~77 MB) in `llama.cpp\` next to `Qwen4Tray.exe`. Recent
+   models need a recent release: download `llama-<build>-bin-win-vulkan-x64.zip` from
+   `github.com/ggml-org/llama.cpp/releases` and unpack **all** files there (or anywhere and set the path in the settings).
+2. Tray menu **"Backend" → "llama.cpp"** (or in the settings), then set the llama.cpp model folder and model ID there.
+   Each backend keeps its own program, model, model ID and extra arguments; switching back restarts the engine.
+   Draft models (files with `dflash`/`draft` in the name) are skipped when the tray picks the model from a folder.
+
+The tray starts `llama-server -m <model> -c <context> -ngl 999 -fa on -ctk/-ctv <KV format> -np 1 --jinja --metrics`
+(+ `--reasoning-budget 0` when thinking is off, + sampling defaults, + extra arguments, e.g. `-md <draft model>` for
+speculative decoding or `--mmproj <file>` for images). Example Muse Glimmer 1.5 30B (unsloth `UD-Q4_K_XL` + DFlash
+drafter): extra arguments `-md "<folder>\dflash-Muse-Glimmer-1.5-30B-Q4_K_M.gguf" --spec-type draft-dflash2`.
+Output/prompt speed and draft acceptance per request come from llama-server's timing lines; MTP, draft vocabulary,
+VRAM margin, KV-reuse statistics, the VRAM spill warning and the self-test exist only for the engine.
+
+GPU: Vulkan sees every GPU, the Ryzen iGPU included, and would spread the model over all of them. The tray therefore
+lists the Vulkan devices (`llama-server --list-devices`) and passes `--device VulkanN` (+ `-devd VulkanN` with a draft
+model) for the GPU chosen in the settings; `--device` in the extra arguments overrides this. The Vulkan build also
+runs on NVIDIA/Intel GPUs.
+
+**Vulkan or ROCm build?** Measured with Muse Glimmer 1.5 30B on the RX 7900 XTX (llama.cpp b13502, 128K, KV q8_0):
+
+| | Vulkan (in the package) | ROCm 10.0 |
+|---|---|---|
+| Output, no draft model | 42–43 tok/s | 40–41 tok/s |
+| Output with DFlash drafter, code / prose | 79–88 / ~61 tok/s | 75–80 / 51–63 tok/s |
+| 40 HumanEval+ tasks end to end | 120 s | 155 s |
+| Prompt processing at 6K / 25K / 47K / 98K tokens | 635 / 640 / 605 / 524 tok/s | 943 / 921 / 871 / 773 tok/s |
+| Download / unpacked | 31 MB / 77 MB | 460 MB / 2.2 GB (+ 133 MB ROCm libraries) |
+
+The ROCm build reads long prompts ~1/3 faster. To use it, unpack `llama-<build>-bin-win-rocm-<ver>-x64.zip` and add
+hipBLAS/rocBLAS, which the release expects but does not ship (without them it silently runs on the CPU: "Available
+devices: (none)"): extract `rocm_sdk_libraries` and `rocm_sdk_device_<gfx>` of the same ROCm version (Python wheels
+from AMD's ROCm package index) so that `llama.cpp\rocm\bin\` holds `hipblas.dll`, `rocblas.dll`, … and
+`llama.cpp\rocm\.kpack\` the kernel pack. The tray puts `rocm\bin` on the server's `PATH` and sets
+`HIP_VISIBLE_DEVICES` as for the engine.
 ## API
 
 - Base URL: `http://127.0.0.1:8085/v1`, model id `qwen4-35b-a3b`, any/empty API key.
@@ -312,11 +354,12 @@ powershell -ExecutionPolicy Bypass -File engine-hip\windows\build-engine.ps1 [-C
 powershell -ExecutionPolicy Bypass -File engine-hip\windows\tray\build-tray.ps1
 
 # Package -> dist\qwen4-engine-win-x64-<date>.zip (close the tray first; -BuildEngine also rebuilds the server)
-powershell -ExecutionPolicy Bypass -File engine-hip\windows\package-dist.ps1 [-BuildEngine] [-WslDistro <name>]
+powershell -ExecutionPolicy Bypass -File engine-hip\windows\package-dist.ps1 [-BuildEngine] [-WslDistro <name>] [-NoLlama]
 ```
 
-The package contains the server, the tray, the VC++ runtime, the files from `engine-hip\windows\dist-files\`, this README
-and a `VERSION.txt` (commits, HIP SDK/driver version, SHA256). `package-dist.ps1` deletes
+The package contains the server, the tray, the VC++ runtime, the files from `engine-hip\windows\dist-files\`, this README,
+a `VERSION.txt` (commits, HIP SDK/driver version, SHA256) and, unless `-NoLlama`, the folder `llama.cpp\` of the repo
+(not in git: the unpacked llama.cpp release, see [Other models with llama.cpp](#other-models-with-llamacpp)). `package-dist.ps1` deletes
 `dist\qwen4-engine\` in the process – if the tray runs from there, back up `run\settings.ini` first.
 The package can be built on a host without Visual Studio and HIP SDK: the VC++ runtime DLLs then come from
 `System32` (installed VC++ redistributable), the HIP SDK version from `build-win\hip-sdk-version.txt` (written by

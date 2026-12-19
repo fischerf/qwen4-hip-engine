@@ -175,11 +175,11 @@ namespace Qwen4Tray
             catch (Exception ex) { err = ex.Message; return null; }
         }
 
-        // Supported (gfx1100) device with the most memory; null = none.
-        public static HipDevice PickAuto(List<HipDevice> devs)
+        // Supported (gfx1100) device with the most memory; null = none. anyArch (llama.cpp backend): any AMD GPU.
+        public static HipDevice PickAuto(List<HipDevice> devs, bool anyArch = false)
         {
             HipDevice best = null;
-            foreach (var d in devs) if (d.Supported && (best == null || d.TotalBytes > best.TotalBytes)) best = d;
+            foreach (var d in devs) if ((anyArch || d.Supported) && (best == null || d.TotalBytes > best.TotalBytes)) best = d;
             return best;
         }
 
@@ -191,12 +191,98 @@ namespace Qwen4Tray
         }
 
         // Resolves the Gpu setting against the device list: null = not found.
-        public static HipDevice Pick(List<HipDevice> devs, string setting)
+        public static HipDevice Pick(List<HipDevice> devs, string setting, bool anyArch = false)
         {
             if (devs == null || devs.Count == 0) return null;
-            if (Settings.IsAutoGpu(setting)) return PickAuto(devs);
+            if (Settings.IsAutoGpu(setting)) return PickAuto(devs, anyArch);
             foreach (var d in devs) if (d.Index.ToString(CultureInfo.InvariantCulture) == setting.Trim()) return d;
             return null;
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Vulkan build of llama.cpp (ggml-vulkan.dll next to llama-server.exe): HIP_VISIBLE_DEVICES has no effect and
+    // llama.cpp would split the model over every Vulkan device, the Ryzen iGPU included. The tray lists the Vulkan
+    // devices ("llama-server --list-devices") and passes "--device VulkanN" for the chosen GPU.
+    // ---------------------------------------------------------------------------------------------------------------
+    sealed class VkDevice
+    {
+        public string Id = "", Name = "";   // "Vulkan0", "AMD Radeon RX 7900 XTX"
+        public long TotalMiB;
+    }
+
+    static class VkProbe
+    {
+        static readonly System.Text.RegularExpressions.Regex Line =
+            new System.Text.RegularExpressions.Regex(@"^\s*(Vulkan\d+)\s*:\s*(.+?)\s*\((\d+)\s*MiB");
+
+        public static bool IsVulkanBuild(string exe)
+        {
+            try { return File.Exists(Path.Combine(Path.GetDirectoryName(exe), "ggml-vulkan.dll")); } catch { return false; }
+        }
+
+        // null (err set) = probe failed.
+        public static List<VkDevice> List(string exe, out string err)
+        {
+            err = null;
+            try
+            {
+                var psi = new ProcessStartInfo(exe, "--list-devices")
+                {
+                    UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
+                    StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
+                    WorkingDirectory = Path.GetDirectoryName(exe)
+                };
+                using (var p = Process.Start(psi))
+                {
+                    var o = p.StandardOutput.ReadToEndAsync();
+                    var e = p.StandardError.ReadToEndAsync();
+                    if (!p.WaitForExit(30000)) { try { p.Kill(); } catch { } err = "llama-server --list-devices timed out"; return null; }
+                    var list = new List<VkDevice>();
+                    foreach (var line in (o.Result + "\n" + e.Result).Split('\n'))
+                    {
+                        var m = Line.Match(line);
+                        if (m.Success)
+                            list.Add(new VkDevice { Id = m.Groups[1].Value, Name = m.Groups[2].Value,
+                                                    TotalMiB = long.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture) });
+                    }
+                    return list;
+                }
+            }
+            catch (Exception ex) { err = ex.Message; return null; }
+        }
+
+        // The Vulkan device of the chosen HIP device: same name, about the same memory (the n-th one if several cards
+        // share the name); without a HIP device (probe failed, non-AMD GPU) the one with the most memory.
+        public static VkDevice Match(List<VkDevice> vk, List<HipDevice> hip, HipDevice dev)
+        {
+            if (vk == null || vk.Count == 0) return null;
+            if (dev != null)
+            {
+                Func<string, string, bool> same = (a, b) =>
+                    a.IndexOf(b, StringComparison.OrdinalIgnoreCase) >= 0 || b.IndexOf(a, StringComparison.OrdinalIgnoreCase) >= 0;
+                long mib = dev.TotalBytes / 1048576;
+                var cands = vk.FindAll(v => same(v.Name, dev.Name) && (mib == 0 || Math.Abs(v.TotalMiB - mib) <= mib / 10));
+                if (cands.Count > 0)
+                {
+                    int nth = 0;
+                    if (hip != null) foreach (var h in hip) if (h.Index < dev.Index && same(h.Name, dev.Name)) nth++;
+                    return cands[Math.Min(nth, cands.Count - 1)];
+                }
+            }
+            VkDevice best = null;
+            foreach (var v in vk) if (best == null || v.TotalMiB > best.TotalMiB) best = v;
+            return best;
+        }
+
+        public static bool HasDeviceArg(string args)
+        {
+            return System.Text.RegularExpressions.Regex.IsMatch(" " + (args ?? "") + " ", @"\s(--device|-dev)[\s=]");
+        }
+
+        public static bool HasDraftModel(string args)
+        {
+            return System.Text.RegularExpressions.Regex.IsMatch(" " + (args ?? "") + " ", @"\s(-md|--model-draft)[\s=]");
         }
     }
 
@@ -267,6 +353,8 @@ namespace Qwen4Tray
         {
             string n = Path.GetFileName(file).ToLowerInvariant();
             if (n.StartsWith("mmproj") || n.StartsWith("mtp-")) return false;
+            // Speculative-decoding drafters shipped next to the model (e.g. "...-DFlash-Q4_K_M.gguf") would sort first.
+            if (n.Contains("dflash") || n.Contains("drafter") || n.Contains("-draft-") || n.StartsWith("draft-")) return false;
             var m = Shard.Match(n);
             return !m.Success || m.Groups[1].Value == "00001";
         }
@@ -297,15 +385,20 @@ namespace Qwen4Tray
 
     // ---------------------------------------------------------------------------------------------------------------
     // Settings: run\settings.ini (key=value) in the project directory (or next to the exe in the portable package).
+    // Backend = engine (qwen4_hip_server, Qwen4-35B-A3B UD-IQ4_XS only) or llama (llama-server from a llama.cpp release,
+    // any GGUF it supports). Each backend keeps its own program, model, model ID and extra arguments; host, port,
+    // context, KV format, GPU, reasoning on/off and sampling are shared.
     // ---------------------------------------------------------------------------------------------------------------
     sealed class Settings
     {
         // Default: the folder models\ inside the tray folder (portable) or the project root; set the real folder in the settings dialog.
         public const string DefaultModelDir = "models";
+        public const int MaxCtxEngine = 262144, MaxCtxLlama = 1048576;
 
         public string Root, RunDir, File, DefaultServerExe, ServerExe, Model, Host = "127.0.0.1", Alias = "qwen4-35b-a3b",
                       OllamaModel = "qwen4-35b-a3b:ud-iq4_xs", ExtraArgs = "", Kv = "q4_0", Theme = "auto", Language = "auto",
-                      Temp = "", TopP = "", TopK = "", MinP = "", Presence = "", Gpu = "auto";
+                      Temp = "", TopP = "", TopK = "", MinP = "", Presence = "", Gpu = "auto",
+                      Backend = "engine", DefaultLlamaExe, LlamaExe, LlamaModel, LlamaAlias = "local-model", LlamaArgs = "";
         public int Port = 8085, Mtp = 1, Ctx = 131072, DraftVocab = 49152, VramMargin = 1024, MiniOpacity = 92,
                    MiniX = int.MinValue, MiniY = int.MinValue;
         public bool AutoStartServer = true, Reasoning = true, ReasoningPreserve = true, ShowMini;
@@ -324,8 +417,20 @@ namespace Qwen4Tray
             s.DefaultServerExe = portable ? localServer : Path.Combine(s.Root, @"src\rdna3-qwen4-opt\engine\build-win\qwen4_hip_server.exe");
             s.ServerExe = s.DefaultServerExe;
             s.Model = Path.Combine(s.Root, DefaultModelDir);
+            // llama.cpp: unpack a release zip (win-hip-radeon or win-vulkan) into the folder llama.cpp\ next to the tray.
+            s.DefaultLlamaExe = Path.Combine(s.Root, @"llama.cpp\llama-server.exe");
+            s.LlamaExe = s.DefaultLlamaExe;
+            s.LlamaModel = Path.Combine(s.Root, DefaultModelDir);
             return s;
         }
+
+        public bool Llama { get { return Backend == "llama"; } }
+        public string RunExe { get { return Llama ? LlamaExe : ServerExe; } }      // program of the selected backend
+        public string RunModel { get { return Llama ? LlamaModel : Model; } }
+        public string RunAlias { get { return Llama ? LlamaAlias : Alias; } }
+        public int MaxCtx { get { return Llama ? MaxCtxLlama : MaxCtxEngine; } }
+        public string BackendLabel { get { return BackendName(Llama); } }
+        public static string BackendName(bool llama) { return llama ? "llama.cpp" : "Qwen4"; }
 
         public static Settings Load()
         {
@@ -343,8 +448,13 @@ namespace Qwen4Tray
                     int n;
                     switch (k)
                     {
+                        case "Backend": s.Backend = v.Equals("llama", StringComparison.OrdinalIgnoreCase) ? "llama" : "engine"; break;
                         case "ServerExe": s.ServerExe = v; break;
                         case "Model": s.Model = v; break;
+                        case "LlamaExe": s.LlamaExe = v; break;
+                        case "LlamaModel": s.LlamaModel = v; break;
+                        case "LlamaAlias": s.LlamaAlias = v; break;
+                        case "LlamaArgs": s.LlamaArgs = v; break;
                         case "Host": s.Host = v; break;
                         case "Alias": s.Alias = v; break;
                         case "OllamaModel": s.OllamaModel = v; break;
@@ -376,6 +486,7 @@ namespace Qwen4Tray
             else s.Save();
             // Folder moved/copied: a stale absolute ServerExe from settings.ini falls back to the default location.
             if (!System.IO.File.Exists(s.ServerExe) && System.IO.File.Exists(s.DefaultServerExe)) s.ServerExe = s.DefaultServerExe;
+            if (!System.IO.File.Exists(s.LlamaExe) && System.IO.File.Exists(s.DefaultLlamaExe)) s.LlamaExe = s.DefaultLlamaExe;
             return s;
         }
 
@@ -396,10 +507,17 @@ namespace Qwen4Tray
         {
             var sb = new StringBuilder();
             sb.AppendLine("# Qwen4 Engine tray settings. Easiest: tray menu \"Settings...\"; edit by hand only while the tray is closed.");
+            sb.AppendLine("# Backend = engine (qwen4_hip_server) or llama (llama-server from llama.cpp)");
+            sb.AppendLine("Backend=" + Backend);
             sb.AppendLine("ServerExe=" + ServerExe);
             sb.AppendLine("# Model = model folder (shard 1 of the GGUF inside is used) or a GGUF file");
             sb.AppendLine("Model=" + Model);
-            sb.AppendLine("# Gpu = auto (AMD GPU with the most memory) or a HIP device index 0, 1, ... (sets HIP_VISIBLE_DEVICES)");
+            sb.AppendLine("# llama.cpp backend: llama-server.exe, model folder/GGUF, model ID, extra arguments (e.g. -md drafter.gguf)");
+            sb.AppendLine("LlamaExe=" + LlamaExe);
+            sb.AppendLine("LlamaModel=" + LlamaModel);
+            sb.AppendLine("LlamaAlias=" + LlamaAlias);
+            sb.AppendLine("LlamaArgs=" + LlamaArgs);
+            sb.AppendLine("# Gpu = auto (AMD GPU with the most memory) or a HIP device index 0, 1, ... (sets HIP_VISIBLE_DEVICES; llama.cpp Vulkan build: --device VulkanN of that GPU)");
             sb.AppendLine("Gpu=" + Gpu);
             sb.AppendLine("Host=" + Host);
             sb.AppendLine("Port=" + Port);
@@ -433,7 +551,30 @@ namespace Qwen4Tray
         public string ApiUrl { get { return "http://" + Host + ":" + Port + "/v1"; } }
         public string BaseUrl { get { return "http://" + (Host == "0.0.0.0" ? "127.0.0.1" : Host) + ":" + Port; } }
 
-        public string BuildArgs()
+        public string BuildArgs() { return Llama ? BuildLlamaArgs() : BuildEngineArgs(); }
+
+        // llama-server (llama.cpp release from 2025-09 or later: "-fa on" syntax): all layers on the GPU, one slot with the
+        // whole context (like the engine), quantized KV cache (needs flash attention), Jinja chat template, /metrics for
+        // the tray. Reasoning off = --reasoning-budget 0. Draft model, vision projector etc. go into LlamaArgs.
+        string BuildLlamaArgs()
+        {
+            var a = new StringBuilder();
+            a.Append("-m ").Append(Quote(ModelPath.Resolve(LlamaModel) ?? LlamaModel));
+            if (!string.IsNullOrWhiteSpace(LlamaAlias)) a.Append(" --alias ").Append(Quote(LlamaAlias));
+            a.Append(" -c ").Append(Ctx).Append(" -ngl 999 -fa on -ctk ").Append(Kv).Append(" -ctv ").Append(Kv)
+             .Append(" -np 1 --jinja --metrics");
+            if (!Reasoning) a.Append(" --reasoning-budget 0");
+            a.Append(" --host ").Append(Host).Append(" --port ").Append(Port);
+            AppendOpt(a, "--temp", Temp);
+            AppendOpt(a, "--top-p", TopP);
+            AppendOpt(a, "--top-k", TopK);
+            AppendOpt(a, "--min-p", MinP);
+            AppendOpt(a, "--presence-penalty", Presence);
+            if (!string.IsNullOrWhiteSpace(LlamaArgs)) a.Append(' ').Append(LlamaArgs.Trim());
+            return a.ToString();
+        }
+
+        string BuildEngineArgs()
         {
             var a = new StringBuilder();
             a.Append("-m ").Append(Quote(ModelPath.Resolve(Model) ?? Model)).Append(" --alias ").Append(Quote(Alias))
@@ -451,7 +592,7 @@ namespace Qwen4Tray
             return a.ToString();
         }
 
-        public string ServerSignature() { return ServerExe + "|gpu=" + Gpu + "|" + BuildArgs(); }
+        public string ServerSignature() { return Backend + "|" + RunExe + "|gpu=" + Gpu + "|" + BuildArgs(); }
 
         static void AppendOpt(StringBuilder a, string flag, string v)
         {
@@ -544,11 +685,18 @@ namespace Qwen4Tray
             return lo;
         }
 
+        // acc = NaN when none of the requests had drafts (llama.cpp without a draft model).
         public void Averages(int n, out double decode, out double acc, out int count)
         {
             decode = 0; acc = 0; count = 0;
-            for (int i = Requests.Count - 1; i >= 0 && count < n; i--, count++) { decode += Requests[i].Decode; acc += Requests[i].Acc; }
-            if (count > 0) { decode /= count; acc /= count; }
+            int nAcc = 0;
+            for (int i = Requests.Count - 1; i >= 0 && count < n; i--, count++)
+            {
+                decode += Requests[i].Decode;
+                if (!double.IsNaN(Requests[i].Acc)) { acc += Requests[i].Acc; nAcc++; }
+            }
+            if (count > 0) decode /= count;
+            acc = nAcc > 0 ? acc / nAcc : double.NaN;
         }
     }
 
@@ -890,7 +1038,7 @@ namespace Qwen4Tray
         readonly object logLock = new object();
         readonly LinkedList<string> logTail = new LinkedList<string>();
         StreamWriter logWriter;
-        ToolStripMenuItem miStart, miStop, miRestart, miAutostart, miAutoload, miMtp, miMini, miLang;
+        ToolStripMenuItem miStart, miStop, miRestart, miAutostart, miAutoload, miMtp, miMini, miLang, miBackend;
         StatusForm statusForm;
         MiniForm mini;
         SettingsForm settingsForm;
@@ -919,6 +1067,16 @@ namespace Qwen4Tray
         bool spillWarned;
         DateTime nextHintAt;
         public string ActiveModel { get; private set; }      // GGUF file the server was started with
+        public string ActiveCmd { get; private set; }        // command line of the running server (incl. --device)
+        bool activeLlama;                                    // backend of the running server
+        // Backend shown in the UI: the running server's, else the configured one.
+        public bool LlamaMode { get { return Pid > 0 ? activeLlama : Cfg.Llama; } }
+        public string Label { get { return Settings.BackendName(LlamaMode); } }
+        // llama.cpp has no per-request /metrics like the engine: requests come from its timing lines in the server output
+        // (llReq etc. on the UI thread only; the prompt line is held under llLock until its "eval time" line arrives).
+        readonly object llLock = new object();
+        double llPromptMs = double.NaN, llAccPending = double.NaN;
+        long llPromptTok, llReq, llGen, llPrompt;
         public string LogFile { get { return Path.Combine(Cfg.RunDir, "server.log"); } }
         public int Pid { get { try { return proc != null && !proc.HasExited ? proc.Id : 0; } catch { return 0; } } }
         public long ServerRamBytes { get { try { if (proc == null || proc.HasExited) return 0; proc.Refresh(); return proc.WorkingSet64; } catch { return 0; } } }
@@ -973,7 +1131,7 @@ namespace Qwen4Tray
             {
                 // Name of the selected GPU for the temperature/VRAM display before any server runs.
                 string err;
-                var d = GpuProbe.Pick(GpuProbe.List(out err), Cfg.Gpu);
+                var d = GpuProbe.Pick(GpuProbe.List(out err), Cfg.Gpu, Cfg.Llama);
                 if (d != null) gpuTemp.PreferName = d.Name;
             });
         }
@@ -1000,6 +1158,10 @@ namespace Qwen4Tray
                 miMtp.DropDownItems.Add(new ToolStripMenuItem(mtpNames[i], null, delegate { SetMtp(m); }));
             }
             menu.Items.Add(miMtp);
+            miBackend = new ToolStripMenuItem("Backend");
+            miBackend.DropDownItems.Add(new ToolStripMenuItem(L.T("Qwen4 Engine (eigene HIP-Engine)", "Qwen4 Engine (own HIP engine)"), null, delegate { SetBackend(false); }));
+            miBackend.DropDownItems.Add(new ToolStripMenuItem(L.T("llama.cpp (llama-server, andere Modelle)", "llama.cpp (llama-server, other models)"), null, delegate { SetBackend(true); }));
+            menu.Items.Add(miBackend);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(new ToolStripMenuItem(L.T("Einstellungen…", "Settings…"), null, delegate { ShowSettings(); }));
             // Language switch: label in both languages so it can be found in either.
@@ -1027,33 +1189,44 @@ namespace Qwen4Tray
         {
             if ((proc != null && !proc.HasExited) || probing) return;
             userStopped = false;
-            if (!File.Exists(Cfg.ServerExe)) { Fail(L.T("Server-Programm fehlt: ", "Server program missing: ") + Cfg.ServerExe); return; }
+            if (!File.Exists(Cfg.RunExe))
+            {
+                Fail(L.T("Server-Programm fehlt: ", "Server program missing: ") + Cfg.RunExe +
+                     (Cfg.Llama ? L.T(" (llama.cpp-Release von github.com/ggml-org/llama.cpp entpacken, Einstellungen → Server-Programm)",
+                                      " (unpack a llama.cpp release from github.com/ggml-org/llama.cpp, Settings → Server program)") : ""));
+                return;
+            }
             string modelErr; int modelCount;
-            string model = ModelPath.Resolve(Cfg.Model, out modelErr, out modelCount);
-            if (model == null) { Fail(L.T("Modell nicht gefunden: ", "Model not found: ") + Cfg.Model + " (" + modelErr + ")"); return; }
+            string model = ModelPath.Resolve(Cfg.RunModel, out modelErr, out modelCount);
+            if (model == null) { Fail(L.T("Modell nicht gefunden: ", "Model not found: ") + Cfg.RunModel + " (" + modelErr + ")"); return; }
 
             // GPU: list the HIP devices (child process, ~1 s) off the UI thread, then start on the UI thread.
             probing = true;
             StartedAt = DateTime.Now;
             SetState(ServerState.Starting, L.T("GPU wird gesucht …", "Looking for the GPU …"));
+            string exe = Cfg.RunExe;
+            bool vulkan = Cfg.Llama && VkProbe.IsVulkanBuild(exe) && !VkProbe.HasDeviceArg(Cfg.LlamaArgs);
             Task.Run(() =>
             {
-                string e;
+                string e, ve = null;
                 var list = GpuProbe.List(out e);
+                var vk = vulkan ? VkProbe.List(exe, out ve) : null;
                 BeginInvokeUi(delegate
                 {
                     probing = false;
                     if (userStopped || (proc != null && !proc.HasExited)) return; // stopped (or started) meanwhile
-                    StartServerOn(list, e, model, modelCount);
+                    StartServerOn(list, e, model, modelCount, vulkan, vk, ve);
                 });
             });
         }
 
         bool probing; // GPU probe of StartServer running
 
-        void StartServerOn(List<HipDevice> devs, string gpuErr, string model, int modelCount)
+        void StartServerOn(List<HipDevice> devs, string gpuErr, string model, int modelCount,
+                           bool vulkan, List<VkDevice> vkDevs, string vkErr)
         {
             HipDevice dev = null;
+            if (vulkan && (devs == null || devs.Count == 0)) devs = null; // Vulkan: any GPU (NVIDIA/Intel) will do
             if (devs != null)
             {
                 if (devs.Count == 0)
@@ -1062,7 +1235,7 @@ namespace Qwen4Tray
                              "No AMD GPU found (eGPU not plugged in or AMD driver missing)."));
                     return;
                 }
-                dev = GpuProbe.Pick(devs, Cfg.Gpu);
+                dev = GpuProbe.Pick(devs, Cfg.Gpu, Cfg.Llama);
                 string names = GpuProbe.Describe(devs);
                 if (dev == null && Settings.IsAutoGpu(Cfg.Gpu))
                 {
@@ -1076,7 +1249,7 @@ namespace Qwen4Tray
                          L.T(" (Einstellungen → GPU)", " (Settings → GPU)"));
                     return;
                 }
-                if (!dev.Supported)
+                if (!dev.Supported && !Cfg.Llama) // llama.cpp runs on other GPUs too
                 {
                     Fail(L.T("GPU " + dev.Label + " wird nicht unterstützt – die Engine braucht gfx1100 (Einstellungen → GPU).",
                              "GPU " + dev.Label + " is not supported – the engine needs gfx1100 (Settings → GPU)."));
@@ -1097,15 +1270,42 @@ namespace Qwen4Tray
             UnloadOllamaModel();
 
             OpenLogWriter();
-            Log("==== " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " Start (MTP " + Cfg.Mtp + ", ctx " + Cfg.Ctx + ", Port " + Cfg.Port + ")");
-            Log("[tray] model: " + model + (modelCount > 1 ? " (" + modelCount + " models in " + Cfg.Model + ", using the first)" : ""));
-            var psi = new ProcessStartInfo(Cfg.ServerExe, Cfg.BuildArgs())
+            bool llama = Cfg.Llama;
+            Log("==== " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " Start " +
+                (llama ? "(llama.cpp" : "(MTP " + Cfg.Mtp) + ", ctx " + Cfg.Ctx + ", Port " + Cfg.Port + ")");
+            Log("[tray] model: " + model + (modelCount > 1 ? " (" + modelCount + " models in " + Cfg.RunModel + ", using the first)" : ""));
+            string args = Cfg.BuildArgs();
+            VkDevice vkDev = null;
+            if (vulkan)
+            {
+                vkDev = VkProbe.Match(vkDevs, devs, dev);
+                if (vkDev != null)
+                {
+                    args += " --device " + vkDev.Id + (VkProbe.HasDraftModel(Cfg.LlamaArgs) ? " -devd " + vkDev.Id : "");
+                    Log("[tray] Vulkan device " + vkDev.Id + ": " + vkDev.Name + " (" + vkDev.TotalMiB + " MiB) → --device " + vkDev.Id);
+                    if (dev == null) { gpuTemp.PreferName = vkDev.Name; VramTotalGb = vkDev.TotalMiB / 1024.0; }
+                }
+                else Log("[tray] Vulkan device list unavailable (" + (vkErr ?? "no devices") + "); llama.cpp picks the devices itself");
+            }
+            var psi = new ProcessStartInfo(Cfg.RunExe, args)
             {
                 UseShellExecute = false, CreateNoWindow = true,
                 RedirectStandardOutput = true, RedirectStandardError = true,
                 StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
-                WorkingDirectory = Path.GetDirectoryName(Cfg.ServerExe)
+                WorkingDirectory = Path.GetDirectoryName(Cfg.RunExe)
             };
+            if (Cfg.Llama)
+            {
+                // The win-rocm build of llama.cpp ships the HIP runtime but not hipBLAS/rocBLAS; without them ggml-hip.dll
+                // fails to load and llama.cpp silently runs on the CPU. The package puts them into <llama.cpp>\rocm\bin.
+                string rocm = Path.Combine(Path.GetDirectoryName(Cfg.RunExe), "rocm", "bin");
+                if (Directory.Exists(rocm))
+                {
+                    string path = psi.EnvironmentVariables.ContainsKey("PATH") ? psi.EnvironmentVariables["PATH"] : "";
+                    psi.EnvironmentVariables["PATH"] = rocm + ";" + path;
+                    Log("[tray] PATH += " + rocm);
+                }
+            }
             if (dev != null)
             {
                 psi.EnvironmentVariables["HIP_VISIBLE_DEVICES"] = dev.Index.ToString(CultureInfo.InvariantCulture);
@@ -1121,11 +1321,17 @@ namespace Qwen4Tray
             }
             ActiveGpu = dev;
             ActiveModel = model;
+            ActiveCmd = Settings.Quote(Cfg.RunExe) + " " + args;
+            activeLlama = llama;
+            // llama.cpp reports no VRAM numbers: take the capacity from the HIP device (the engine's /metrics replace it).
+            if (dev != null && dev.TotalBytes > 0) VramTotalGb = dev.TotalBytes / 1073741824.0;
+            lock (llLock) { llPromptMs = double.NaN; llPromptTok = 0; }
+            llAccPending = double.NaN; llReq = 0; llGen = 0; llPrompt = 0;
             try
             {
                 var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
-                p.OutputDataReceived += (s, e) => { if (e.Data != null) Log(e.Data); };
-                p.ErrorDataReceived += (s, e) => { if (e.Data != null) Log("[stderr] " + e.Data); };
+                p.OutputDataReceived += (s, e) => { if (e.Data != null) { Log(e.Data); if (llama) ParseLlamaLine(e.Data, p); } };
+                p.ErrorDataReceived += (s, e) => { if (e.Data != null) { Log("[stderr] " + e.Data); if (llama) ParseLlamaLine(e.Data, p); } };
                 p.Exited += OnServerExited;
                 p.Start();
                 p.BeginOutputReadLine();
@@ -1184,6 +1390,13 @@ namespace Qwen4Tray
                                       Path.Combine(Cfg.Root, @"engine-hip\windows\dist-files\benchmark.ps1") })
                 if (script == null && File.Exists(c)) script = c;
             if (script == null) { MessageBox.Show(L.T("benchmark.ps1 nicht gefunden.", "benchmark.ps1 not found."), title, MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+            if (LlamaMode)
+            {
+                MessageBox.Show(L.T("Selbsttest und Benchmark gibt es nur für die Qwen4 Engine (Backend im Tray-Menü umstellen).",
+                                    "Self-test and benchmark are only available for the Qwen4 engine (switch the backend in the tray menu)."),
+                                title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
             if (State != ServerState.Ready)
             {
                 MessageBox.Show(L.T("Bitte zuerst den Server starten und warten, bis er bereit ist (grünes Symbol).",
@@ -1311,7 +1524,7 @@ namespace Qwen4Tray
                 {
                     LoadSeconds = (DateTime.Now - StartedAt).TotalSeconds;
                     SetState(ServerState.Ready, "");
-                    icon.ShowBalloonTip(3000, L.T("Qwen4 Engine bereit", "Qwen4 Engine ready"),
+                    icon.ShowBalloonTip(3000, LlamaMode ? L.T("llama.cpp bereit", "llama.cpp ready") : L.T("Qwen4 Engine bereit", "Qwen4 Engine ready"),
                         "API: " + Cfg.ApiUrl + L.T("  (geladen in ", "  (loaded in ") + LoadSeconds.ToString("0") + " s)", ToolTipIcon.Info);
                 }
             }
@@ -1326,6 +1539,18 @@ namespace Qwen4Tray
                 return;
             }
             healthFails = 0;
+            if (activeLlama)
+            {
+                // llama-server: only liveness from /metrics; totals come from its timing lines (ParseLlamaLine). Stored
+                // under the engine's names so tiles and details show them.
+                m["qwen4_requests_total"] = llReq;
+                m["qwen4_tokens_generated_total"] = llGen;
+                m["qwen4_prompt_tokens_total"] = llPrompt;
+                Metrics = m;
+                if (State != ServerState.Ready) SetState(ServerState.Ready, "");
+                UpdateTooltip();
+                return;
+            }
             Metrics = m;
             CheckVramSpill(hint);
             double used = Metric("qwen4_vram_used_mib"), free = Metric("qwen4_vram_free_mib");
@@ -1349,6 +1574,71 @@ namespace Qwen4Tray
             }
             if (State != ServerState.Ready) SetState(ServerState.Ready, "");
             UpdateTooltip();
+        }
+
+        // llama-server prints per request (slot print_timing / release):
+        //   prompt eval time =     812.34 ms /  1543 tokens (    0.53 ms per token,  1899.47 tokens per second)
+        //          eval time =    4021.77 ms /   180 tokens (   22.34 ms per token,    44.76 tokens per second)
+        //   draft acceptance rate = 0.71234 (  120 accepted /   168 generated)      (only with a draft model)
+        // "prompt eval" counts only the tokens actually processed (a cached prefix is not included). Older builds say "runs".
+        static readonly System.Text.RegularExpressions.Regex RxPromptEval = new System.Text.RegularExpressions.Regex(
+            @"prompt eval time\s*=\s*([0-9.]+)\s*ms\s*/\s*(\d+)\s*tokens");
+        static readonly System.Text.RegularExpressions.Regex RxEval = new System.Text.RegularExpressions.Regex(
+            @"(?<!prompt )eval time\s*=\s*([0-9.]+)\s*ms\s*/\s*(\d+)\s*(?:tokens|runs)");
+        static readonly System.Text.RegularExpressions.Regex RxDraft = new System.Text.RegularExpressions.Regex(
+            @"draft acceptance rate\s*=\s*([0-9.]+)");
+
+        // Runs on the process reader threads.
+        void ParseLlamaLine(string line, Process src)
+        {
+            if (line.IndexOf(" time", StringComparison.Ordinal) < 0 && line.IndexOf("draft acceptance", StringComparison.Ordinal) < 0) return;
+            var inv = CultureInfo.InvariantCulture;
+            System.Text.RegularExpressions.Match m;
+            double v;
+            lock (llLock)
+            {
+                if ((m = RxPromptEval.Match(line)).Success)
+                {
+                    llPromptMs = double.TryParse(m.Groups[1].Value, NumberStyles.Float, inv, out v) ? v : double.NaN;
+                    llPromptTok = long.Parse(m.Groups[2].Value, inv);
+                    return;
+                }
+                if ((m = RxDraft.Match(line)).Success)
+                {
+                    if (double.TryParse(m.Groups[1].Value, NumberStyles.Float, inv, out v)) BeginInvokeUi(delegate { OnLlamaDraft(v, src); });
+                    return;
+                }
+                if ((m = RxEval.Match(line)).Success && double.TryParse(m.Groups[1].Value, NumberStyles.Float, inv, out v))
+                {
+                    long n = long.Parse(m.Groups[2].Value, inv);
+                    var r = new ReqPoint
+                    {
+                        T = DateTime.Now, Decode = v > 0 ? n * 1000.0 / v : 0, Acc = double.NaN, Gen = n, Prompt = llPromptTok, Count = 1,
+                        Prefill = llPromptMs > 0 ? llPromptTok * 1000.0 / llPromptMs : 0
+                    };
+                    llPromptMs = double.NaN; llPromptTok = 0;
+                    BeginInvokeUi(delegate { OnLlamaRequest(r, src); });
+                }
+            }
+        }
+
+        void OnLlamaRequest(ReqPoint r, Process src)
+        {
+            if (!ReferenceEquals(src, proc)) return; // an old, already replaced process
+            if (!double.IsNaN(llAccPending)) { r.Acc = llAccPending; llAccPending = double.NaN; }
+            Hist.AddRequest(r);
+            llReq++; llGen += r.Gen; llPrompt += r.Prompt;
+            UpdateTooltip();
+            if (mini != null && !mini.IsDisposed) mini.Invalidate();
+        }
+
+        // The acceptance line may come before or after the timing lines of its request.
+        void OnLlamaDraft(double acc, Process src)
+        {
+            if (!ReferenceEquals(src, proc)) return;
+            var lr = Hist.LastRequest;
+            if (lr != null && double.IsNaN(lr.Acc) && (DateTime.Now - lr.T).TotalSeconds < 2) lr.Acc = acc;
+            else llAccPending = acc;
         }
 
         // Warn once per server run when the spill persists for 3 polls (~6 s; a short blip during a big allocation is
@@ -1514,23 +1804,24 @@ namespace Qwen4Tray
         {
             Log("[tray] ERROR: " + msg);
             SetState(ServerState.Error, msg);
-            icon.ShowBalloonTip(5000, "Qwen4 Engine", msg, ToolTipIcon.Error);
+            icon.ShowBalloonTip(5000, LlamaMode ? "llama.cpp" : "Qwen4 Engine", msg, ToolTipIcon.Error);
         }
 
         void UpdateTooltip()
         {
-            string t;
+            string t, n = Label + ": ";
             switch (State)
             {
                 case ServerState.Ready:
-                    double tps = Metric("qwen4_decode_tps_last");
+                    var lr = Hist.LastRequest;
+                    double tps = lr != null ? lr.Decode : Metric("qwen4_decode_tps_last");
                     var s = Hist.LastFresh;
-                    if (Busy) t = L.T("Qwen4: rechnet · GPU ", "Qwen4: computing · GPU ") + s.GpuSrv.ToString("0") + " %";
-                    else t = L.T("Qwen4: bereit · Port ", "Qwen4: ready · port ") + Cfg.Port + (tps > 0 ? " · " + tps.ToString("0") + " tok/s" : "");
+                    if (Busy) t = n + L.T("rechnet · GPU ", "computing · GPU ") + s.GpuSrv.ToString("0") + " %";
+                    else t = n + L.T("bereit · Port ", "ready · port ") + Cfg.Port + (tps > 0 ? " · " + tps.ToString("0") + " tok/s" : "");
                     break;
-                case ServerState.Starting: t = L.T("Qwen4: lädt… ", "Qwen4: loading… ") + (int)(DateTime.Now - StartedAt).TotalSeconds + " s"; break;
-                case ServerState.Error: t = L.T("Qwen4: Fehler – Status öffnen", "Qwen4: error – open status"); break;
-                default: t = L.T("Qwen4: gestoppt", "Qwen4: stopped"); break;
+                case ServerState.Starting: t = n + L.T("lädt… ", "loading… ") + (int)(DateTime.Now - StartedAt).TotalSeconds + " s"; break;
+                case ServerState.Error: t = n + L.T("Fehler – Status öffnen", "error – open status"); break;
+                default: t = n + L.T("gestoppt", "stopped"); break;
             }
             icon.Text = t.Length > 63 ? t.Substring(0, 63) : t;
         }
@@ -1542,6 +1833,10 @@ namespace Qwen4Tray
             miStop.Enabled = running;
             miRestart.Enabled = running;
             for (int i = 0; i < miMtp.DropDownItems.Count; i++) ((ToolStripMenuItem)miMtp.DropDownItems[i]).Checked = i == Cfg.Mtp;
+            miMtp.Enabled = !Cfg.Llama; // MTP exists only in the Qwen4 engine
+            ((ToolStripMenuItem)miBackend.DropDownItems[0]).Checked = !Cfg.Llama;
+            ((ToolStripMenuItem)miBackend.DropDownItems[1]).Checked = Cfg.Llama;
+            miBackend.Text = L.T("Backend: ", "Backend: ") + Cfg.BackendLabel;
             foreach (ToolStripMenuItem it in miLang.DropDownItems) it.Checked = (string)it.Tag == (Cfg.Language == "de" || Cfg.Language == "en" ? Cfg.Language : "auto");
             miAutoload.Checked = Cfg.AutoStartServer;
             miAutostart.Checked = IsAutostart();
@@ -1653,6 +1948,20 @@ namespace Qwen4Tray
             mini = null;
             if (statusVisible) ShowStatus();
             UpdateMini();
+        }
+
+        // Switches between the Qwen4 engine and llama.cpp; a running server is restarted with the other backend
+        // (only one server fits into VRAM).
+        public void SetBackend(bool llama)
+        {
+            if (llama == Cfg.Llama) return;
+            Cfg.Backend = llama ? "llama" : "engine";
+            Cfg.Save();
+            if (settingsForm != null && !settingsForm.IsDisposed) settingsForm.Close();
+            if (statusForm != null && !statusForm.IsDisposed) statusForm.RefreshView();
+            if (mini != null && !mini.IsDisposed) mini.Invalidate();
+            UpdateTooltip();
+            if (proc != null && !proc.HasExited) RestartServer();
         }
 
         public void SetMtp(int m)
@@ -2542,7 +2851,8 @@ namespace Qwen4Tray
             switch (ctx.State)
             {
                 case ServerState.Ready:
-                    detail = c.ApiUrl + "  ·  " + c.Alias + "  ·  MTP " + (c.Mtp == 0 ? L.T("aus", "off") : c.Mtp.ToString()) +
+                    detail = c.ApiUrl + "  ·  " + c.RunAlias +
+                             (ctx.LlamaMode ? "  ·  llama.cpp" : "  ·  MTP " + (c.Mtp == 0 ? L.T("aus", "off") : c.Mtp.ToString())) +
                              "  ·  " + (c.Ctx % 1024 == 0 ? (c.Ctx / 1024) + "K" : c.Ctx.ToString("N0", Ui.Cul)) + L.T(" Kontext", " context");
                     break;
                 case ServerState.Starting: detail = ctx.StateText + "   ·   " + c.ApiUrl; break;
@@ -2581,7 +2891,8 @@ namespace Qwen4Tray
         // Detail rows: internal key, German label, English label.
         static readonly string[][] Rows =
         {
-            new[] { "state", "Zustand", "State" }, new[] { "api", "API", "API" }, new[] { "model", "Modell", "Model" },
+            new[] { "state", "Zustand", "State" }, new[] { "backend", "Backend", "Backend" }, new[] { "api", "API", "API" },
+            new[] { "model", "Modell", "Model" },
             new[] { "exe", "Server-Programm", "Server program" }, new[] { "ctx", "Kontext / KV-Cache", "Context / KV cache" },
             new[] { "mtp", "MTP", "MTP" }, new[] { "reasoning", "Reasoning", "Reasoning" }, new[] { "pid", "PID / Laufzeit", "PID / uptime" },
             new[] { "load", "Ladezeit", "Load time" }, new[] { "vram", "VRAM", "VRAM" }, new[] { "ram", "RAM (Server)", "RAM (server)" },
@@ -2797,7 +3108,7 @@ namespace Qwen4Tray
         }
 
         // ---------------------------------------------------------------- chart data
-        static string ServerName { get { return L.T("Qwen4-Server", "Qwen4 server"); } }
+        string ServerName { get { return ctx.Label + L.T("-Server", " server"); } }
         static string OtherName { get { return L.T("Andere Prozesse", "Other processes"); } }
 
         ChartData GpuData(DateTime from, DateTime to)
@@ -2848,7 +3159,9 @@ namespace Qwen4Tray
                 if (r.Count > 1) sb.Append(L.T("  (" + r.Count + " Anfragen, Werte der letzten)", "  (" + r.Count + " requests, values of the last)"));
                 sb.Append(L.T("\nAusgabe:  ", "\nOutput:  ")).Append(r.Decode.ToString("N1", cu)).Append(" tok/s");
                 sb.Append("\nPrompt:  ").Append(r.Prefill.ToString("N0", cu)).Append(" tok/s");
-                if (ctx.Cfg.Mtp > 0) sb.Append(L.T("\nMTP-Treffer:  ", "\nMTP acceptance:  ")).Append((r.Acc * 100).ToString("N0", cu)).Append(" %");
+                if (!double.IsNaN(r.Acc) && (ctx.LlamaMode || ctx.Cfg.Mtp > 0))
+                    sb.Append(ctx.LlamaMode ? L.T("\nDraft-Treffer:  ", "\nDraft acceptance:  ") : L.T("\nMTP-Treffer:  ", "\nMTP acceptance:  "))
+                      .Append((r.Acc * 100).ToString("N0", cu)).Append(" %");
                 sb.Append(L.T("\nTokens:  " + r.Gen.ToString("N0", cu) + " generiert, " + r.Prompt.ToString("N0", cu) + " Prompt",
                               "\nTokens:  " + r.Gen.ToString("N0", cu) + " generated, " + r.Prompt.ToString("N0", cu) + " prompt"));
                 d.Tips.Add(sb.ToString());
@@ -2927,7 +3240,17 @@ namespace Qwen4Tray
             tPrompt.Unit = "tok/s";
             tPrompt.Sub = lr != null ? "Tokens: " + lr.Prompt.ToString("N0", cu) + L.T(" rein · ", " in · ") + lr.Gen.ToString("N0", cu) + L.T(" raus", " out")
                         : L.T("letzte Anfrage", "last request");
-            if (c.Mtp == 0) { tMtp.Value = L.T("aus", "off"); tMtp.Unit = ""; tMtp.Sub = L.T("MTP deaktiviert", "MTP disabled"); }
+            bool llama = ctx.LlamaMode;
+            tMtp.Caption = llama ? L.T("Draft-Trefferquote", "Draft acceptance") : L.T("MTP-Trefferquote", "MTP acceptance");
+            if (llama)
+            {
+                bool hasAcc = lr != null && !double.IsNaN(acc);
+                tMtp.Value = hasAcc ? (acc * 100).ToString("N0", cu) : "–";
+                tMtp.Unit = hasAcc ? "%" : "";
+                tMtp.Sub = hasAcc ? "llama.cpp" + (avgN > 1 && !double.IsNaN(avgAcc) ? " · Ø " + (avgAcc * 100).ToString("N0", cu) + L.T(" % (letzte ", " % (last ") + avgN + ")" : "")
+                         : L.T("kein Draft-Modell (-md in den Zusatzargumenten)", "no draft model (-md in the extra arguments)");
+            }
+            else if (c.Mtp == 0) { tMtp.Value = L.T("aus", "off"); tMtp.Unit = ""; tMtp.Sub = L.T("MTP deaktiviert", "MTP disabled"); }
             else
             {
                 tMtp.Value = dec > 0 ? (acc * 100).ToString("N0", cu) : "–";
@@ -2981,17 +3304,21 @@ namespace Qwen4Tray
             string st = ctx.StateText;
             Set("state", word + (string.IsNullOrEmpty(st) ? "" : " – " + st));
             values["state"].ForeColor = col;
-            Set("api", c.ApiUrl + L.T("   (Modell-ID: ", "   (model id: ") + c.Alias + ")");
-            string mf = ctx.Pid > 0 && ctx.ActiveModel != null ? ctx.ActiveModel : ModelPath.Resolve(c.Model);
-            Set("model", mf == null ? c.Model + L.T("  (kein Modell gefunden)", "  (no model found)")
-                       : string.Equals(mf, c.Model, StringComparison.OrdinalIgnoreCase) ? mf : c.Model + "  →  " + Path.GetFileName(mf));
-            Set("exe", c.ServerExe);
+            bool llama = ctx.LlamaMode;
+            Set("backend", llama ? L.T("llama.cpp (llama-server)", "llama.cpp (llama-server)") : L.T("Qwen4 Engine (qwen4_hip_server)", "Qwen4 Engine (qwen4_hip_server)"));
+            Set("api", c.ApiUrl + L.T("   (Modell-ID: ", "   (model id: ") + c.RunAlias + ")");
+            string mf = ctx.Pid > 0 && ctx.ActiveModel != null ? ctx.ActiveModel : ModelPath.Resolve(c.RunModel);
+            Set("model", mf == null ? c.RunModel + L.T("  (kein Modell gefunden)", "  (no model found)")
+                       : string.Equals(mf, c.RunModel, StringComparison.OrdinalIgnoreCase) ? mf : c.RunModel + "  →  " + Path.GetFileName(mf));
+            Set("exe", c.RunExe);
             Set("ctx", c.Ctx.ToString("N0", cu) + L.T(" Tokens / ", " tokens / ") + c.Kv);
-            Set("mtp", c.Mtp == 0 ? L.T("aus", "off")
+            Set("mtp", llama ? L.T("– (nur Qwen4 Engine; llama.cpp: Draft-Modell per -md in den Zusatzargumenten)",
+                                   "– (Qwen4 engine only; llama.cpp: draft model via -md in the extra arguments)")
+                : c.Mtp == 0 ? L.T("aus", "off")
                 : L.T(c.Mtp + " Draft-Token(s)" + (c.Mtp == 1 ? " (empfohlen)" : "") + ", Draft-Vokabular ",
                       c.Mtp + " draft token(s)" + (c.Mtp == 1 ? " (recommended)" : "") + ", draft vocabulary ") + c.DraftVocab.ToString("N0", cu));
             Set("reasoning", (c.Reasoning ? L.T("standardmäßig an", "on by default") : L.T("standardmäßig aus", "off by default")) +
-                             (c.ReasoningPreserve ? L.T(", frühere Turns behalten", ", earlier turns kept") : L.T(", nur aktueller Turn", ", current turn only")));
+                             (llama ? "" : c.ReasoningPreserve ? L.T(", frühere Turns behalten", ", earlier turns kept") : L.T(", nur aktueller Turn", ", current turn only")));
             Set("pid", pid > 0 ? pid + " / " + Ui.Dur(DateTime.Now - ctx.StartedAt) : "–");
             Set("load", ctx.LoadSeconds > 0 ? ctx.LoadSeconds.ToString("0") + " s" : (ctx.State == ServerState.Starting ? L.T("läuft…", "running…") : "–"));
             double used = ctx.Metric("qwen4_vram_used_mib"), free = ctx.Metric("qwen4_vram_free_mib");
@@ -3021,13 +3348,14 @@ namespace Qwen4Tray
             Set("prompt", Ui.N(pr, "N0"));
             Set("kvreuse", CacheText(pr));
             Set("draftx", DraftExtraText(gen));
-            string mtpLast = lr != null && c.Mtp > 0 ? string.Format(cu, L.T(" · MTP-Treffer {0:N0} %", " · MTP acceptance {0:N0} %"), lr.Acc * 100) : "";
+            string accName = llama ? L.T("Draft-Treffer", "draft acceptance") : L.T("MTP-Treffer", "MTP acceptance");
+            string mtpLast = lr != null && !double.IsNaN(lr.Acc) && (llama || c.Mtp > 0) ? string.Format(cu, " · {0} {1:N0} %", accName, lr.Acc * 100) : "";
             Set("last", lr == null ? "–" : string.Format(cu, L.T("{0:HH:mm:ss} ({1}): {2:N1} tok/s Ausgabe · {3:N0} tok/s Prompt{4} · {5:N0} + {6:N0} Tokens",
                                                                  "{0:HH:mm:ss} ({1}): {2:N1} tok/s output · {3:N0} tok/s prompt{4} · {5:N0} + {6:N0} tokens"),
                 lr.T, Ui.Ago(lr.T), lr.Decode, lr.Prefill, mtpLast, lr.Prompt, lr.Gen));
-            string mtpAvg = c.Mtp > 0 ? string.Format(cu, L.T(" · MTP-Treffer {0:N0} %", " · MTP acceptance {0:N0} %"), avgAcc * 100) : "";
+            string mtpAvg = !double.IsNaN(avgAcc) && (llama || c.Mtp > 0) ? string.Format(cu, " · {0} {1:N0} %", accName, avgAcc * 100) : "";
             Set("avg", avgN == 0 ? "–" : string.Format(cu, L.T("{0:N1} tok/s Ausgabe{1} ({2} Anfragen)", "{0:N1} tok/s output{1} ({2} requests)"), avgDec, mtpAvg, avgN));
-            Set("cmd", Settings.Quote(c.ServerExe) + " " + c.BuildArgs());
+            Set("cmd", ctx.ActiveCmd ?? Settings.Quote(c.RunExe) + " " + c.BuildArgs());
         }
 
         // Prompt time a number of tokens would have cost, at the server's average prefill rate ("" if unknown).
@@ -3044,6 +3372,8 @@ namespace Qwen4Tray
         string CacheText(double promptTotal)
         {
             var cu = Ui.Cul;
+            if (ctx.LlamaMode) return L.T("– (nur Qwen4 Engine; llama.cpp nutzt den Cache selbst, die „Prompt-Tokens“ zählen nur neu verarbeitete)",
+                                         "– (Qwen4 engine only; llama.cpp reuses its cache itself, \"prompt tokens\" count only newly processed ones)");
             double reused = ctx.Metric("qwen4_prompt_tokens_reused_total");
             if (ctx.Metrics == null) return "–";
             if (double.IsNaN(reused)) return L.T("– (Server zu alt für diese Anzeige)", "– (server too old for this display)");
@@ -3080,6 +3410,7 @@ namespace Qwen4Tray
         string DraftExtraText(double genTotal)
         {
             var cu = Ui.Cul;
+            if (ctx.LlamaMode) return L.T("– (nur Qwen4 Engine)", "– (Qwen4 engine only)");
             if (ctx.Cfg.Mtp == 0) return L.T("– (MTP aus)", "– (MTP off)");
             double xa = ctx.Metric("qwen4_draft_extra_accepted_total"), xp = ctx.Metric("qwen4_draft_extra_proposed_total");
             if (ctx.Metrics == null) return "–";
@@ -3251,11 +3582,12 @@ namespace Qwen4Tray
             Color col;
             ctx.StateLook(out word, out col);
             int pad = Ui.D(12);
-            var ts = Ui.Measure(g, "Qwen4", Fx.Title);
+            string name = ctx.Label;
+            var ts = Ui.Measure(g, name, Fx.Title);
             float dot = Ui.Df(9);
             using (var b = new SolidBrush(col)) g.FillEllipse(b, pad, pad + ts.Height / 2f - dot / 2, dot, dot);
             int x = pad + Ui.D(15);
-            Ui.Text(g, "Qwen4", Fx.Title, x, pad, p.Ink);
+            Ui.Text(g, name, Fx.Title, x, pad, p.Ink);
             string state = word;
             if (ctx.State == ServerState.Starting) state += " " + (int)(DateTime.Now - ctx.StartedAt).TotalSeconds + " s";
             Ui.Text(g, "·  " + state, Fx.Small, x + ts.Width + Ui.D(6), pad + Ui.D(2), p.Ink2);
@@ -3336,9 +3668,15 @@ namespace Qwen4Tray
         readonly TrayContext ctx;
         readonly TextBox tbExe, tbModel, tbHost, tbAlias, tbExtra, tbOllama, tbTemp, tbTopP, tbTopK, tbMinP, tbPres, tbPreview;
         readonly NumericUpDown nuPort, nuDraft, nuMargin, nuOpacity;
-        readonly ComboBox cbCtx, cbMtp, cbKv, cbTheme, cbLang, cbGpu;
+        readonly ComboBox cbCtx, cbMtp, cbKv, cbTheme, cbLang, cbGpu, cbBackend;
         readonly CheckBox ckReason, ckPreserve, ckAutoload, ckWinStart, ckMini;
-        readonly Label lbErr, lbModelHint, lbGpuHint;
+        readonly Label lbErr, lbModelHint, lbGpuHint, lbExeHint, lbExtraHint;
+        // Program, model, model ID and extra arguments of each backend: the text boxes show the selected backend's values,
+        // the other backend's are kept here (index 0 = engine, 1 = llama.cpp).
+        readonly string[][] perBackend = { new string[4], new string[4] };
+        int shownBackend = -1;
+        bool switching;
+        string gpuErr;
         readonly List<string> gpuValues = new List<string>(); // cbGpu item → Gpu setting ("auto", "0", "1", ...)
         List<HipDevice> gpuDevs;                              // null = GPU list not (yet) available
         bool gpuProbed;
@@ -3372,7 +3710,13 @@ namespace Qwen4Tray
             cols.Controls.Add(Rg, 1, 0);
 
             Section(Lg, L.T("Server & Modell", "Server & model"));
-            tbExe = Tb(); Row(Lg, L.T("Server-Programm", "Server program"), tbExe, Browse(tbExe, L.T("Server-Programm (*.exe)|*.exe", "Server program (*.exe)|*.exe")), null);
+            cbBackend = Cb(new[] { L.T("Qwen4 Engine (eigene HIP-Engine)", "Qwen4 Engine (own HIP engine)"),
+                                   L.T("llama.cpp (llama-server)", "llama.cpp (llama-server)") }, false);
+            cbBackend.Width = Ui.D(330);
+            Row(Lg, "Backend", cbBackend, null, L.T("Qwen4 Engine: nur Qwen4-35B-A3B UD-IQ4_XS, am schnellsten · llama.cpp: jedes GGUF, das llama.cpp kann (z. B. Glimmer). Jedes Backend merkt sich Programm, Modell, Modell-ID und Zusatzargumente.",
+                                                    "Qwen4 Engine: Qwen4-35B-A3B UD-IQ4_XS only, fastest · llama.cpp: any GGUF llama.cpp supports (e.g. Glimmer). Each backend keeps its own program, model, model ID and extra arguments."));
+            tbExe = Tb(); lbExeHint = Row(Lg, L.T("Server-Programm", "Server program"), tbExe, Browse(tbExe, L.T("Server-Programm (*.exe)|*.exe", "Server program (*.exe)|*.exe")), "–");
+            lbExeHint.MaximumSize = new Size(Ui.D(330), 0);
             tbModel = Tb();
             lbModelHint = Row(Lg, L.T("Modellordner", "Model folder"), tbModel, BrowseFolder(tbModel), "–");
             lbModelHint.MaximumSize = new Size(Ui.D(330), 0);
@@ -3391,15 +3735,9 @@ namespace Qwen4Tray
                     {
                         if (IsDisposed) return;
                         string keep = cbGpu.SelectedIndex >= 0 && cbGpu.SelectedIndex < gpuValues.Count ? gpuValues[cbGpu.SelectedIndex] : ctx.Cfg.Gpu;
-                        gpuDevs = list; gpuProbed = true;
+                        gpuDevs = list; gpuProbed = true; gpuErr = e;
                         FillGpu(keep);
-                        lbGpuHint.Text = list == null ? L.T("GPU-Liste nicht verfügbar: ", "GPU list unavailable: ") + e
-                            : list.Count == 0 ? L.T("Keine AMD-GPU gefunden (eGPU angesteckt?)", "No AMD GPU found (eGPU plugged in?)")
-                            : GpuProbe.PickAuto(list) == null
-                            ? L.T("Keine unterstützte GPU: die Engine braucht gfx1100 (RX 7900 XTX/XT/GRE, PRO W7800/W7900)",
-                                  "No supported GPU: the engine needs gfx1100 (RX 7900 XTX/XT/GRE, PRO W7800/W7900)")
-                            : L.T("Automatisch = unterstützte AMD-GPU (gfx1100) mit dem meisten Speicher, als eGPU oder eingebaut; setzt HIP_VISIBLE_DEVICES",
-                                  "Automatic = supported AMD GPU (gfx1100) with the most memory, eGPU or built-in; sets HIP_VISIBLE_DEVICES");
+                        UpdateGpuHint();
                         UpdatePreview();
                     });
                 }
@@ -3426,8 +3764,8 @@ namespace Qwen4Tray
             nuMargin = Nu(0, 8192, 128); Row(Lg, L.T("VRAM-Reserve (MiB)", "VRAM margin (MiB)"), nuMargin, null, null);
             ckReason = Ck(L.T("Denken (Reasoning) standardmäßig an", "Thinking (reasoning) on by default")); RowCk(Lg, ckReason);
             ckPreserve = Ck(L.T("Reasoning früherer Turns behalten (bessere KV-Wiederverwendung)", "Keep reasoning of earlier turns (better KV cache reuse)")); RowCk(Lg, ckPreserve);
-            tbExtra = Tb(); Row(Lg, L.T("Zusätzliche Argumente", "Extra arguments"), tbExtra, null,
-                                L.T("werden unverändert an qwen4_hip_server angehängt", "appended unchanged to qwen4_hip_server"));
+            tbExtra = Tb(); lbExtraHint = Row(Lg, L.T("Zusätzliche Argumente", "Extra arguments"), tbExtra, null, "–");
+            lbExtraHint.MaximumSize = new Size(Ui.D(330), 0);
 
             Section(Rg, L.T("Standard-Sampling", "Default sampling"));
             Hint(Rg, L.T("Gilt nur, wenn der Client keine eigenen Werte sendet. Leer = Server-Standard " +
@@ -3491,6 +3829,7 @@ namespace Qwen4Tray
             foreach (var nu in new[] { nuPort, nuDraft, nuMargin }) nu.ValueChanged += delegate { UpdatePreview(); };
             foreach (var cb in new[] { cbCtx, cbMtp, cbKv, cbGpu }) { cb.TextChanged += delegate { UpdatePreview(); }; cb.SelectedIndexChanged += delegate { UpdatePreview(); }; }
             foreach (var ck in new[] { ckReason, ckPreserve }) ck.CheckedChanged += delegate { UpdatePreview(); };
+            cbBackend.SelectedIndexChanged += delegate { ShowBackend(cbBackend.SelectedIndex); };
             Shown += delegate
             {
                 Ui.DarkScrollbars(scroll);
@@ -3648,9 +3987,9 @@ namespace Qwen4Tray
         {
             cbGpu.Items.Clear();
             gpuValues.Clear();
-            var auto = gpuDevs != null ? GpuProbe.PickAuto(gpuDevs) : null;
+            var auto = gpuDevs != null ? GpuProbe.PickAuto(gpuDevs, LlamaSelected) : null;
             cbGpu.Items.Add(L.T("Automatisch", "Automatic") + (auto != null ? "  (→ " + auto.Label + ")"
-                : gpuDevs != null ? L.T("  (keine gfx1100-GPU gefunden)", "  (no gfx1100 GPU found)") : ""));
+                : gpuDevs != null ? (LlamaSelected ? L.T("  (keine AMD-GPU gefunden)", "  (no AMD GPU found)") : L.T("  (keine gfx1100-GPU gefunden)", "  (no gfx1100 GPU found)")) : ""));
             gpuValues.Add("auto");
             if (gpuDevs != null)
                 foreach (var d in gpuDevs) { cbGpu.Items.Add(d.Label); gpuValues.Add(d.Index.ToString(CultureInfo.InvariantCulture)); }
@@ -3665,10 +4004,61 @@ namespace Qwen4Tray
 
         static decimal Clamp(NumericUpDown n, int v) { return Math.Max(n.Minimum, Math.Min(n.Maximum, v)); }
 
+        bool LlamaSelected { get { return cbBackend.SelectedIndex == 1; } }
+
+        void UpdateGpuHint()
+        {
+            if (!gpuProbed) return;
+            var list = gpuDevs;
+            bool llama = LlamaSelected;
+            lbGpuHint.Text = list == null ? L.T("GPU-Liste nicht verfügbar: ", "GPU list unavailable: ") + gpuErr
+                : list.Count == 0 ? (llama ? L.T("Keine AMD-GPU gefunden – das Vulkan-Build von llama.cpp nimmt die GPU mit dem meisten Speicher", "No AMD GPU found – the Vulkan build of llama.cpp takes the GPU with the most memory") : L.T("Keine AMD-GPU gefunden (eGPU angesteckt?)", "No AMD GPU found (eGPU plugged in?)"))
+                : llama ? L.T("Automatisch = GPU mit dem meisten Speicher. Vulkan-Build von llama.cpp (im Paket): der Tray übergibt --device VulkanN für diese GPU (außer --device steht in den Zusatzargumenten); HIP-Build: HIP_VISIBLE_DEVICES",
+                              "Automatic = GPU with the most memory. Vulkan build of llama.cpp (in the package): the tray passes --device VulkanN for this GPU (unless --device is in the extra arguments); HIP build: HIP_VISIBLE_DEVICES")
+                : GpuProbe.PickAuto(list) == null
+                ? L.T("Keine unterstützte GPU: die Engine braucht gfx1100 (RX 7900 XTX/XT/GRE, PRO W7800/W7900)",
+                      "No supported GPU: the engine needs gfx1100 (RX 7900 XTX/XT/GRE, PRO W7800/W7900)")
+                : L.T("Automatisch = unterstützte AMD-GPU (gfx1100) mit dem meisten Speicher, als eGPU oder eingebaut; setzt HIP_VISIBLE_DEVICES",
+                      "Automatic = supported AMD GPU (gfx1100) with the most memory, eGPU or built-in; sets HIP_VISIBLE_DEVICES");
+        }
+
+        // Shows backend b (0 = engine, 1 = llama.cpp): keeps the text boxes of the previous one, loads b's values and
+        // enables only the options b understands.
+        void ShowBackend(int b)
+        {
+            if (b < 0) return;
+            switching = true;
+            if (shownBackend >= 0 && shownBackend != b)
+                perBackend[shownBackend] = new[] { tbExe.Text, tbModel.Text, tbAlias.Text, tbExtra.Text };
+            shownBackend = b;
+            tbExe.Text = perBackend[b][0]; tbModel.Text = perBackend[b][1]; tbAlias.Text = perBackend[b][2]; tbExtra.Text = perBackend[b][3];
+            switching = false;
+            bool llama = b == 1;
+            foreach (Control c in new Control[] { cbMtp, nuDraft, nuMargin, ckPreserve }) c.Enabled = !llama;
+            lbExeHint.Text = llama
+                ? L.T("llama-server.exe aus einem llama.cpp-Release (github.com/ggml-org/llama.cpp: win-hip-radeon oder win-vulkan, komplett entpacken). Neue Modelle wie Glimmer brauchen ein aktuelles Release.",
+                      "llama-server.exe from a llama.cpp release (github.com/ggml-org/llama.cpp: win-hip-radeon or win-vulkan, unpack all files). New models like Glimmer need a recent release.")
+                : L.T("qwen4_hip_server.exe", "qwen4_hip_server.exe");
+            lbExtraHint.Text = llama
+                ? L.T("werden unverändert an llama-server angehängt, z. B. -md <Draft-Modell.gguf> (spekulatives Decoding) oder --mmproj <mmproj.gguf> (Bilder, braucht mehr VRAM)",
+                      "appended unchanged to llama-server, e.g. -md <draft model.gguf> (speculative decoding) or --mmproj <mmproj.gguf> (images, needs more VRAM)")
+                : L.T("werden unverändert an qwen4_hip_server angehängt", "appended unchanged to qwen4_hip_server");
+            if (cbGpu.Items.Count > 0)
+            {
+                string keep = cbGpu.SelectedIndex >= 0 && cbGpu.SelectedIndex < gpuValues.Count ? gpuValues[cbGpu.SelectedIndex] : ctx.Cfg.Gpu;
+                FillGpu(keep);
+            }
+            UpdateGpuHint();
+            UpdatePreview();
+        }
+
         // ---------------------------------------------------------------- data
         void Fill(Settings s, bool winStart)
         {
-            tbExe.Text = s.ServerExe; tbModel.Text = s.Model; tbHost.Text = s.Host; tbAlias.Text = s.Alias;
+            perBackend[0] = new[] { s.ServerExe, s.Model, s.Alias, s.ExtraArgs };
+            perBackend[1] = new[] { s.LlamaExe, s.LlamaModel, s.LlamaAlias, s.LlamaArgs };
+            shownBackend = -1;
+            tbHost.Text = s.Host;
             FillGpu(s.Gpu);
             nuPort.Value = Clamp(nuPort, s.Port);
             cbCtx.Text = s.Ctx.ToString(CultureInfo.InvariantCulture);
@@ -3677,7 +4067,6 @@ namespace Qwen4Tray
             nuDraft.Value = Clamp(nuDraft, s.DraftVocab);
             nuMargin.Value = Clamp(nuMargin, s.VramMargin);
             ckReason.Checked = s.Reasoning; ckPreserve.Checked = s.ReasoningPreserve;
-            tbExtra.Text = s.ExtraArgs;
             tbTemp.Text = s.Temp; tbTopP.Text = s.TopP; tbTopK.Text = s.TopK; tbMinP.Text = s.MinP; tbPres.Text = s.Presence;
             ckAutoload.Checked = s.AutoStartServer; ckWinStart.Checked = winStart; ckMini.Checked = s.ShowMini;
             nuOpacity.Value = Clamp(nuOpacity, s.MiniOpacity);
@@ -3686,23 +4075,35 @@ namespace Qwen4Tray
             int li = Array.IndexOf(Languages, s.Language);
             cbLang.SelectedIndex = li < 0 ? 0 : li;
             tbOllama.Text = s.OllamaModel;
-            UpdatePreview();
+            int bi = s.Llama ? 1 : 0;
+            if (cbBackend.SelectedIndex == bi) ShowBackend(bi); else cbBackend.SelectedIndex = bi; // the event calls ShowBackend
         }
 
         Settings Collect(out string err)
         {
             err = null;
             var s = ctx.Cfg.Clone();
-            s.ServerExe = tbExe.Text.Trim().Trim('"');
-            s.Model = tbModel.Text.Trim().Trim('"');
+            bool llama = LlamaSelected;
+            s.Backend = llama ? "llama" : "engine";
+            var other = perBackend[llama ? 0 : 1];
+            string exe = tbExe.Text.Trim().Trim('"'), model = tbModel.Text.Trim().Trim('"'), alias = tbAlias.Text.Trim(), extra = tbExtra.Text.Trim();
+            if (llama)
+            {
+                s.LlamaExe = exe; s.LlamaModel = model; s.LlamaAlias = alias; s.LlamaArgs = extra;
+                s.ServerExe = other[0].Trim().Trim('"'); s.Model = other[1].Trim().Trim('"'); s.Alias = other[2].Trim(); s.ExtraArgs = other[3].Trim();
+            }
+            else
+            {
+                s.ServerExe = exe; s.Model = model; s.Alias = alias; s.ExtraArgs = extra;
+                s.LlamaExe = other[0].Trim().Trim('"'); s.LlamaModel = other[1].Trim().Trim('"'); s.LlamaAlias = other[2].Trim(); s.LlamaArgs = other[3].Trim();
+            }
             s.Gpu = cbGpu.SelectedIndex >= 0 && cbGpu.SelectedIndex < gpuValues.Count ? gpuValues[cbGpu.SelectedIndex] : "auto";
             s.Host = tbHost.Text.Trim();
             s.Port = (int)nuPort.Value;
-            s.Alias = tbAlias.Text.Trim();
             int c;
             string ctxText = cbCtx.Text.Replace(".", "").Replace(",", "").Replace(" ", "").Trim();
-            if (!int.TryParse(ctxText, NumberStyles.Integer, CultureInfo.InvariantCulture, out c) || c < 4096 || c > 262144)
-                err = L.T("Kontextlänge: ganze Zahl zwischen 4096 und 262144.", "Context length: integer between 4096 and 262144.");
+            if (!int.TryParse(ctxText, NumberStyles.Integer, CultureInfo.InvariantCulture, out c) || c < 4096 || c > s.MaxCtx)
+                err = L.T("Kontextlänge: ganze Zahl zwischen 4096 und " + s.MaxCtx + ".", "Context length: integer between 4096 and " + s.MaxCtx + ".");
             else s.Ctx = c;
             s.Mtp = Math.Max(0, cbMtp.SelectedIndex);
             s.Kv = cbKv.SelectedIndex == 1 ? "q8_0" : "q4_0";
@@ -3710,7 +4111,6 @@ namespace Qwen4Tray
             s.VramMargin = (int)nuMargin.Value;
             s.Reasoning = ckReason.Checked;
             s.ReasoningPreserve = ckPreserve.Checked;
-            s.ExtraArgs = tbExtra.Text.Trim();
             string v, num = L.T(": Zahl ≥ 0 oder leer.", ": number ≥ 0 or empty."), intg = L.T(": ganze Zahl ≥ 0 oder leer.", ": integer ≥ 0 or empty.");
             if (Settings.TryNum(tbTemp.Text, false, out v)) s.Temp = v; else err = err ?? L.T("Temperatur", "Temperature") + num;
             if (Settings.TryNum(tbTopP.Text, false, out v)) s.TopP = v; else err = err ?? "top_p" + num;
@@ -3724,26 +4124,26 @@ namespace Qwen4Tray
             s.Language = Languages[Math.Max(0, cbLang.SelectedIndex)];
             s.OllamaModel = tbOllama.Text.Trim();
             if (s.Host.Length == 0) err = err ?? L.T("Adresse (Host) darf nicht leer sein.", "Address (host) must not be empty.");
-            if (s.Alias.Length == 0 || s.Alias.IndexOf('"') >= 0)
+            if (s.RunAlias.Length == 0 || s.RunAlias.IndexOf('"') >= 0)
                 err = err ?? L.T("Modell-ID darf nicht leer sein und keine Anführungszeichen enthalten.", "Model ID must not be empty or contain quotes.");
-            if (s.ServerExe.Length == 0) err = err ?? L.T("Server-Programm fehlt.", "Server program missing.");
-            if (s.Model.Length == 0) err = err ?? L.T("Modell fehlt.", "Model missing.");
+            if (s.RunExe.Length == 0) err = err ?? L.T("Server-Programm fehlt.", "Server program missing.");
+            if (s.RunModel.Length == 0) err = err ?? L.T("Modell fehlt.", "Model missing.");
             return s;
         }
 
         void UpdatePreview()
         {
-            if (tbPreview == null) return;
+            if (tbPreview == null || switching || shownBackend < 0) return;
             string err;
             var s = Collect(out err);
-            var dev = GpuProbe.Pick(gpuDevs, s.Gpu);
+            var dev = GpuProbe.Pick(gpuDevs, s.Gpu, s.Llama);
             string hip = dev != null ? dev.Index.ToString(CultureInfo.InvariantCulture) : Settings.IsAutoGpu(s.Gpu) ? null : s.Gpu;
-            tbPreview.Text = (hip != null ? "HIP_VISIBLE_DEVICES=" + hip + "  " : "") + Settings.Quote(s.ServerExe) + " " + s.BuildArgs();
+            tbPreview.Text = (hip != null ? "HIP_VISIBLE_DEVICES=" + hip + "  " : "") + Settings.Quote(s.RunExe) + " " + s.BuildArgs();
             string merr; int mcount;
-            string mf = ModelPath.Resolve(s.Model, out merr, out mcount);
+            string mf = ModelPath.Resolve(s.RunModel, out merr, out mcount);
             lbModelHint.ForeColor = mf == null ? Pal.Cur.Crit : Pal.Cur.Ink2;
             lbModelHint.Text = mf == null ? "✗ " + merr
-                : "→ " + (mf.StartsWith(s.Model.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase) ? mf.Substring(s.Model.TrimEnd('\\').Length + 1) : Path.GetFileName(mf)) +
+                : "→ " + (mf.StartsWith(s.RunModel.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase) ? mf.Substring(s.RunModel.TrimEnd('\\').Length + 1) : Path.GetFileName(mf)) +
                   (mcount > 1 ? L.T("  (" + mcount + " Modelle gefunden, das erste wird verwendet – Unterordner wählen)",
                                     "  (" + mcount + " models found, the first is used – choose a subfolder)") : "");
             lbErr.Text = err ?? "";
@@ -3760,11 +4160,11 @@ namespace Qwen4Tray
                 MessageBox.Show(this, err, title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
-            if (!File.Exists(s.ServerExe) &&
-                MessageBox.Show(this, L.T("Das Server-Programm wurde nicht gefunden:\n", "Server program not found:\n") + s.ServerExe +
+            if (!File.Exists(s.RunExe) &&
+                MessageBox.Show(this, L.T("Das Server-Programm wurde nicht gefunden:\n", "Server program not found:\n") + s.RunExe +
                                 L.T("\n\nTrotzdem speichern?", "\n\nSave anyway?"), title, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
-            if (ModelPath.Resolve(s.Model) == null &&
-                MessageBox.Show(this, L.T("Kein GGUF-Modell gefunden in:\n", "No GGUF model found in:\n") + s.Model +
+            if (ModelPath.Resolve(s.RunModel) == null &&
+                MessageBox.Show(this, L.T("Kein GGUF-Modell gefunden in:\n", "No GGUF model found in:\n") + s.RunModel +
                                 L.T("\n\nTrotzdem speichern?", "\n\nSave anyway?"), title, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
             bool win = ckWinStart.Checked;
             Close();

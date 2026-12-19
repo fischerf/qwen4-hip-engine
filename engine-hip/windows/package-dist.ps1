@@ -1,9 +1,13 @@
 # Package engine + tray into a portable zip: dist\qwen4-engine-win-x64-<yyyyMMdd>.zip
 #   powershell -ExecutionPolicy Bypass -File engine-hip\windows\package-dist.ps1 [-BuildEngine]
 # Rebuilds the tray app (and the engine with -BuildEngine), stages dist\qwen4-engine\ and zips it.
-# Package contents: server, tray, VC++ runtime, engine-hip\windows\dist-files\*, the project README.md, VERSION.txt.
+# Package contents: server, tray, VC++ runtime, engine-hip\windows\dist-files\*, the project README.md, VERSION.txt and,
+# if present, the llama.cpp release in <root>\llama.cpp\ (alternative backend of the tray; unpack a
+# llama-*-bin-win-vulkan-x64.zip there, all files; a ROCm build also needs llama.cpp\rocm\, see README
+# "Other models with llama.cpp").
 #   -WslDistro: WSL distribution for the Mono tray build on hosts without Visual Studio (see tray\build-tray.ps1)
-param([switch]$BuildEngine, [string]$WslDistro = 'Ubuntu-qwen4-hip')
+#   -NoLlama:   leave llama.cpp out (package ~1 MB instead of ~30 MB)
+param([switch]$BuildEngine, [string]$WslDistro = 'Ubuntu-qwen4-hip', [switch]$NoLlama)
 $ErrorActionPreference = 'Stop'
 $root    = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $engine  = Join-Path $root 'src\rdna3-qwen4-opt'
@@ -13,6 +17,8 @@ $files   = Join-Path $PSScriptRoot 'dist-files'
 $dist    = Join-Path $root 'dist'
 $stage   = Join-Path $dist 'qwen4-engine'
 $zip     = Join-Path $dist ("qwen4-engine-win-x64-{0:yyyyMMdd}.zip" -f (Get-Date))
+$llama   = Join-Path $root 'llama.cpp'
+$withLlama = (-not $NoLlama) -and (Test-Path (Join-Path $llama 'llama-server.exe'))
 
 if (Get-Process Qwen4Tray -ErrorAction SilentlyContinue) { throw 'Qwen4Tray.exe is running - close it first (the exe is rebuilt).' }
 if ($BuildEngine) { & (Join-Path $PSScriptRoot 'build-engine.ps1') -Target qwen4_hip_server | Out-Host }
@@ -42,6 +48,15 @@ if (-not $crt) {
 if (Test-Path $stage) { Get-ChildItem $stage -Force | Remove-Item -Recurse -Force }
 New-Item -ItemType Directory -Force $stage | Out-Null
 Copy-Item $server, $tray $stage
+$llamaVersion = ''
+if ($withLlama) {
+    Copy-Item $llama (Join-Path $stage 'llama.cpp') -Recurse
+    if ((Test-Path (Join-Path $llama 'ggml-hip.dll')) -and -not (Test-Path (Join-Path $llama 'rocm\bin\hipblas.dll'))) { Write-Warning 'llama.cpp\rocm\bin\hipblas.dll missing: the ROCm build will run on the CPU' }
+    # "version: 13502 (abcdef0)" goes to stderr: run through cmd so PowerShell 5.1 does not treat it as an error.
+    $env:PATH = (Join-Path $llama 'rocm\bin') + ';' + $env:PATH
+    $llamaVersion = (cmd /c "`"$(Join-Path $llama 'llama-server.exe')`" --version 2>&1" | Select-String 'version:' | Select-Object -First 1)
+    $llamaVersion = if ($llamaVersion) { $llamaVersion.Line.Trim() } else { 'unknown' }
+}
 foreach ($dll in $crtDlls) { Copy-Item (Join-Path $crt $dll) $stage }
 
 # Text files: CRLF; .ps1 with UTF-8 BOM (PowerShell 5.1 reads BOM-less scripts as ANSI), others UTF-8 without BOM.
@@ -83,11 +98,15 @@ project:                                       $projectCommit
 built with AMD HIP SDK $hip, gfx1100; tested with AMD driver $drv
 qwen4_hip_server.exe  $((Get-Item $server).LastWriteTime.ToString('yyyy-MM-dd HH:mm'))  $((Get-FileHash $server -Algorithm SHA256).Hash)
 Qwen4Tray.exe         $((Get-Item $tray).LastWriteTime.ToString('yyyy-MM-dd HH:mm'))  $((Get-FileHash $tray -Algorithm SHA256).Hash)
+llama.cpp\            $(if ($withLlama) { "llama-server $llamaVersion (ggml-org release, unchanged)" } else { 'not included' })
 "@
 [IO.File]::WriteAllText((Join-Path $stage 'VERSION.txt'), ($version -replace "`r?`n", "`r`n"), $utf8)
 
 if (Test-Path $zip) { Remove-Item -Force $zip }
-Compress-Archive -Path $stage -DestinationPath $zip -CompressionLevel Optimal
+# .NET ZipFile instead of Compress-Archive: the ROCm build's ggml-hip.dll is ~2 GB (Compress-Archive in PowerShell 5.1 is
+# slow and limited to 2 GB per file). Same layout: the zip contains the folder qwen4-engine\.
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[IO.Compression.ZipFile]::CreateFromDirectory($stage, $zip, [IO.Compression.CompressionLevel]::Optimal, $true)
 Get-ChildItem $stage | Select-Object Name, Length | Format-Table -AutoSize | Out-Host
 Get-ChildItem $stage -Force | Remove-Item -Recurse -Force   # dist\ keeps only the zip (+ the possibly locked empty folder)
 try { Remove-Item -Force $stage -ErrorAction Stop } catch { }
